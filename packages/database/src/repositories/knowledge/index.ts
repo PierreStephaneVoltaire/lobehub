@@ -7,7 +7,7 @@ import {
   MARKDOWN_MIME_TYPES,
   RESOURCE_CONTENT_PREVIEW_SOURCE_LENGTH,
 } from '@lobechat/const';
-import type { FileUploader, QueryFileListParams } from '@lobechat/types';
+import type { FileOwnerType, FileUploader, QueryFileListParams } from '@lobechat/types';
 import {
   AI_GENERATED_FILE_SOURCES,
   FileSource,
@@ -119,6 +119,7 @@ const fileArmColumns = {
   metadata: sql<Record<string, any> | null>`COALESCE(${d.metadata}, ${f.metadata})`.as('metadata'),
   name: f.name,
   naturalNameKey: naturalNameKey(f.name),
+  ownerType: f.ownerType,
   size: f.size,
   slug: d.slug,
   sortOrder: sql<
@@ -172,6 +173,7 @@ const documentArmColumns = {
   metadata: d.metadata,
   name: sql<string>`COALESCE(${d.title}, ${d.filename}, 'Untitled')`.as('name'),
   naturalNameKey: naturalNameKey(sql`COALESCE(${d.title}, ${d.filename}, 'Untitled')`),
+  ownerType: sql<FileOwnerType | null>`NULL::text`.as('owner_type'),
   size: sql<number>`${d.totalCharCount}`.as('size'),
   slug: d.slug,
   sortOrder: sql<
@@ -221,6 +223,7 @@ interface KnowledgeRow {
   metadata: Record<string, any> | null;
   name: string;
   naturalNameKey: string;
+  ownerType: FileOwnerType | null;
   size: number;
   slug: string | null;
   sortOrder: number | null;
@@ -275,6 +278,8 @@ export interface KnowledgeItem {
   knowledgeBaseIds?: string[];
   metadata?: Record<string, any> | null;
   name: string;
+  /** What a file row belongs to (`null`: library material); always `null` for documents. */
+  ownerType?: FileOwnerType | null;
   size: number;
   slug?: string | null;
   /**
@@ -354,6 +359,7 @@ const toKnowledgeItem = (row: KnowledgeRow): KnowledgeItem => ({
   knowledgeBaseIds: row.knowledgeBaseIds ?? [],
   metadata: toJson(row.metadata),
   name: row.name,
+  ownerType: row.ownerType,
   size: Number(row.size),
   slug: row.slug,
   sourceType: row.sourceType,
