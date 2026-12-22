@@ -32,6 +32,8 @@ import { type LobeDocument } from '@/types/document';
 
 import { EditLockService } from '../editLock';
 import { FileService } from '../file';
+import { bindReferencedFiles } from '../file/bindReferencedFiles';
+import { collectAttachmentUrlsFromEditorData } from '../file/extractFileIdsFromEditorData';
 import { parseFileInWorker } from '../fileParse';
 import { normalizeParseFileError } from '../fileParse/normalizeError';
 import { dropPageRooms } from '../pageCollab/notify';
@@ -877,6 +879,13 @@ export class DocumentService {
           editorData: currentEditorDataAccepted,
           saveSource: params.saveSource ?? 'autosave',
           savedAt: updatedAt,
+        });
+        // Images pasted into the page were uploaded before this save could name it.
+        await bindReferencedFiles(transactionDb, {
+          owner: { id, type: 'document' },
+          urls: collectAttachmentUrlsFromEditorData(editorDataParam),
+          userId: this.userId,
+          workspaceId: this.workspaceId,
         });
       }
 
