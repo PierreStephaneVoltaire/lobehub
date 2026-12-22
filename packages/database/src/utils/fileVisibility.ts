@@ -10,6 +10,15 @@ import type { LobeChatDatabase } from '../type';
 export const notAgentShareFile = (metadata: AnyPgColumn) =>
   sql<boolean>`NOT COALESCE(${metadata} ? 'agentShare', false)`;
 
+/**
+ * Files the user put in their library: owned by `library`, or uploaded before
+ * owners were recorded. Attachments, page images, avatars and generated media
+ * belong to their own object and list under 附件与生成 instead; a knowledge
+ * base still lists every file filed into it.
+ */
+export const libraryOwnedFile = (ownerType: AnyPgColumn) =>
+  or(isNull(ownerType), eq(ownerType, 'library'));
+
 /** Files whose source belongs in ordinary library surfaces. */
 export const libraryVisibleFileSource = (source: AnyPgColumn) =>
   or(isNull(source), notInArray(source, LIBRARY_HIDDEN_FILE_SOURCES));

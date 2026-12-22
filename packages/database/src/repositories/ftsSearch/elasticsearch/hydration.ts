@@ -28,7 +28,11 @@ import {
 } from '../../../schemas';
 import type { LobeChatDatabase } from '../../../type';
 import { notAgentShareDocument } from '../../../utils/documentVisibility';
-import { libraryVisibleFile, notAgentShareFileReference } from '../../../utils/fileVisibility';
+import {
+  libraryOwnedFile,
+  libraryVisibleFile,
+  notAgentShareFileReference,
+} from '../../../utils/fileVisibility';
 import { normalizeInboxAgentMeta, normalizeInboxAgentTitle } from '../../../utils/inboxAgent';
 import { isUserKnowledgeBase } from '../../../utils/knowledgeBaseType';
 import { visibleMemoryState } from '../../../utils/memoryVisibility';
@@ -491,6 +495,8 @@ export const hydrateFiles = async (
         buildWorkspaceWhere(scope, files),
         ne(files.fileType, 'custom/document'),
         libraryVisibleFile(files.source, files.metadata),
+        // The index carries no owner yet; PostgreSQL is the authoritative filter.
+        libraryOwnedFile(files.ownerType),
       ),
     );
   const fileIds = rows.map(({ id }) => id);
