@@ -16,7 +16,7 @@ import { createInsertSchema } from 'drizzle-zod';
 import { z } from 'zod';
 
 import type { LobeDocumentPage } from '@/types/document';
-import type { FileSource, FileUploadSessionStatus } from '@/types/files';
+import type { FileOwnerType, FileSource, FileUploadSessionStatus } from '@/types/files';
 
 import { idGenerator, randomSlug } from '../utils/idGenerator';
 import {
@@ -242,6 +242,10 @@ export const files = pgTable(
     size: integer('size').notNull(),
     url: text('url').notNull(),
     source: text('source').$type<FileSource>(),
+    /** What the file belongs to; empty for files that predate owners (treated as library). */
+    ownerType: text('owner_type').$type<FileOwnerType>(),
+    /** The owning object's id; empty for library files and owners not created yet. */
+    ownerId: text('owner_id'),
 
     // Parent Folder or Document
     parentId: varchar('parent_id', { length: 255 }).references((): AnyPgColumn => documents.id, {
@@ -285,6 +289,7 @@ export const files = pgTable(
         table.userId,
       ),
       workspaceIdIdx: index('files_workspace_id_idx').on(table.workspaceId),
+      ownerIdx: index('files_owner_type_owner_id_idx').on(table.ownerType, table.ownerId),
       workspaceVisibilityIdx: index('files_workspace_visibility_idx').on(
         table.workspaceId,
         table.visibility,

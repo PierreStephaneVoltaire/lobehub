@@ -48,6 +48,38 @@ export enum FileSource {
 }
 
 /**
+ * What a file belongs to. Every file has exactly one owner, recorded when it is
+ * uploaded: `library` is the user's own material (the Drive, knowledge bases,
+ * folders); the others are attachments of the object they were uploaded for.
+ * A file without an owner type predates owners and is treated as `library`.
+ */
+export const FILE_OWNER_TYPES = [
+  'library',
+  'message',
+  'channel_message',
+  'document',
+  'avatar',
+  'generation',
+  'other',
+] as const;
+export type FileOwnerType = (typeof FILE_OWNER_TYPES)[number];
+
+/**
+ * A file's owner. `id` is the owning object's id, empty for `library` and for an
+ * owner that does not exist yet at upload time (a message not yet sent); it is
+ * bound once that object is created. `kind` names the object behind `avatar`
+ * and `other` (agent, workspace, meeting, …), kept in `files.metadata.ownerKind`.
+ */
+export interface FileOwner {
+  id?: string | null;
+  kind?: string;
+  type: FileOwnerType;
+}
+
+/** The owner of a file the user put in their library. */
+export const LIBRARY_FILE_OWNER: FileOwner = { type: 'library' };
+
+/**
  * Sources whose files are attachments of some other surface rather than library
  * resources. They stay fully readable through the surface that owns them (an
  * acceptance report renders its evidence via `verify_evidence.file_id`, and an

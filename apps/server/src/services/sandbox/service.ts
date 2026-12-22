@@ -468,6 +468,7 @@ export class SandboxMiddlewareService implements SandboxService {
         fileType: mimeType,
         ...(options?.metadata ? { metadata: options.metadata } : {}),
         name: filename,
+        owner: { kind: 'sandbox', type: 'other' },
         size: fileSize,
         url: key,
       });

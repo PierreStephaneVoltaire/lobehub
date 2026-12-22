@@ -265,6 +265,7 @@ export class DocumentService {
           knowledgeBaseId,
           metadata: sanitizedMetadata,
           name: title,
+          owner: { type: 'library' },
           parentId,
           size: totalCharCount,
           url: `internal://document/placeholder`, // Placeholder URL
