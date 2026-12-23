@@ -1,0 +1,64 @@
+name: Sync Upstream Stable Tag
+
+on:
+  schedule:
+    - cron: '0 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: main
+
+      - name: Fetch latest stable upstream tag
+        id: tag
+        run: |
+          git remote add upstream https://github.com/lobehub/lobehub.git
+          git fetch upstream --tags
+          LATEST=$(git tag -l 'v*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1)
+          echo "latest=$LATEST" >> "$GITHUB_OUTPUT"
+          if git merge-base --is-ancestor "$LATEST" HEAD; then
+            echo "up_to_date=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "up_to_date=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Merge and open auto-merge PR
+        if: steps.tag.outputs.up_to_date == 'false'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.tag.outputs.latest }}
+        run: |
+          BRANCH="sync/${TAG}"
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+          if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null 2>&1; then
+            exit 0
+          fi
+
+          git checkout -b "$BRANCH"
+          if git merge --no-edit "$TAG"; then
+            git push -u origin "$BRANCH"
+            PR_URL=$(gh pr create \
+              --base main \
+              --head "$BRANCH" \
+              --title "chore(sync): merge upstream ${TAG}" \
+              --body "Clean merge of upstream \`lobehub/lobehub\` tag \`${TAG}\`.")
+            gh pr merge "$PR_URL" --auto --merge
+          else
+            CONFLICTS=$(git diff --name-only --diff-filter=U)
+            git merge --abort
+            gh issue create \
+              --title "Upstream sync conflict on ${TAG}" \
+              --body "$(printf 'Conflict merging `%s` into `main`:\n```\n%s\n```' "$TAG" "$CONFLICTS")"
+          fi
