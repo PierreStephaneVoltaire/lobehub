@@ -44,6 +44,7 @@ import {
   buildDeviceLhEnv,
   isLhCommand,
   preprocessLhCommand,
+  signDeviceRunToken,
 } from '@/server/services/toolExecution/preprocessLhCommand';
 import { canonicalUserSkillIdentifier } from '@/server/services/userSkill';
 
@@ -698,9 +699,18 @@ class SkillServerRuntimeService implements SkillRuntimeService {
       // Content scope, NOT the gateway-addressing scope resolved above: a
       // workspace agent routed to the caller's own machine is still editing
       // workspace content.
+      const contentWorkspaceId = await this.resolveWorkspaceId();
       const deviceLhEnv = buildDeviceLhEnv({
         operationId: device.operationId,
-        workspaceId: await this.resolveWorkspaceId(),
+        // Inside a run `lh` uses only the run's own sign-in, never the device's login.
+        runToken: await signDeviceRunToken({
+          deviceId: device.deviceId,
+          operationId: device.operationId,
+          shareVisitor: this.shareVisitorBlocked,
+          userId: this.userId,
+          workspaceId: contentWorkspaceId,
+        }),
+        workspaceId: contentWorkspaceId,
       });
       const response = await executeAuthorizedDeviceToolCall(
         this.serverDB,
