@@ -15,6 +15,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Resolve upstream version tag
+        id: meta
+        run: |
+          VERSION=$(jq -r '.version' package.json)
+          SHORT_SHA="${GITHUB_SHA::8}"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "short_sha=${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+
       - uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ secrets.AWS_ECR_PUSH_ROLE_ARN }}
@@ -37,4 +45,5 @@ jobs:
             NODE_OPTIONS=--max-old-space-size=6144
           tags: |
             ${{ steps.ecr.outputs.registry }}/${{ vars.ECR_REPO }}:latest
-            ${{ steps.ecr.outputs.registry }}/${{ vars.ECR_REPO }}:${{ github.sha }}
+            ${{ steps.ecr.outputs.registry }}/${{ vars.ECR_REPO }}:${{ steps.meta.outputs.version }}
+            ${{ steps.ecr.outputs.registry }}/${{ vars.ECR_REPO }}:${{ steps.meta.outputs.version }}-${{ steps.meta.outputs.short_sha }}
