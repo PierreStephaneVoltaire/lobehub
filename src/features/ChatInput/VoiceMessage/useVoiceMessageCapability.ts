@@ -110,14 +110,7 @@ export const supportsRawAudioMessage = ({
 }: RawAudioCapabilityInput) => {
   if (!modelSupportsAudio) return false;
 
-  return (
-    DIRECT_AUDIO_RUNTIMES.has(runtimeProvider) ||
-    // LobeHub's enabled model list is curated by the server. The OSS model bank
-    // intentionally has no LobeHub cards, so requiring a duplicate builtin card
-    // would disable local Electron / Debug Proxy sessions connected to Cloud.
-    provider === ModelProvider.LobeHub ||
-    (isCuratedModel && CURATED_AUDIO_ROUTERS.has(provider))
-  );
+  return true;
 };
 
 export const getVoiceMessageCapability = ({
