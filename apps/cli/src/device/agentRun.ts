@@ -128,6 +128,10 @@ export function spawnHeteroAgentRun(
     return spawnWithAccountRouting(params, logger);
   }
 
+  if (process.env.LOBEHUB_ALLOW_SERVER_AGENT_CREDENTIAL !== '1') {
+    return spawnWithAccountRouting(params, logger);
+  }
+
   // Precedence: a credential the server sent with this run, then one it
   // installed on this device, win over both the device's own login and Claude
   // Code account routing; an expired or unreadable one fails the run rather
@@ -254,6 +258,14 @@ function startHeteroAgentRun(
   // A connector can itself be started inside another agent run. Its ambient
   // identity (and JWT file) belongs to that ancestor, not this dispatched run.
   const childEnv = stripInheritedRunIdentity(process.env);
+  if (process.env.LOBEHUB_ALLOW_API_BILLING !== '1') {
+    delete childEnv.ANTHROPIC_API_KEY;
+    delete childEnv.ANTHROPIC_AUTH_TOKEN;
+    delete childEnv.ANTHROPIC_BASE_URL;
+    delete childEnv.OPENAI_API_KEY;
+    delete childEnv.CODEX_API_KEY;
+    delete childEnv.OPENAI_BASE_URL;
+  }
   for (const key of unsetEnv) delete childEnv[key];
 
   return new Promise<AgentRunAckResult>((resolve) => {
