@@ -109,6 +109,8 @@ export interface SpawnAgentOptions {
   liveInput?: boolean;
   /** `false`: a run answering a LobeHub conversation gets no `lh` guide skill. */
   lobeHubCli?: boolean;
+  /** HTTP MCP server URL exposing LobeHub platform tools (`lobehub_search` / `lobehub_exec`) for ACP / Codex. */
+  mcpServerUrl?: string;
   /**
    * Optional tee for the child's RAW stdout bytes, invoked synchronously for
    * every chunk BEFORE the adapter sees it. The pipeline still consumes stdout
@@ -465,7 +467,16 @@ const spawnCliAgent = async (
   const args = getHarnessArgsBuilder(options.agentType)({
     configArgs:
       options.agentType === 'codex'
-        ? [...buildCodexLobeHubContextArgs(childEnv), ...(codexJwtFile?.args ?? [])]
+        ? [
+            ...buildCodexLobeHubContextArgs(childEnv),
+            ...(codexJwtFile?.args ?? []),
+            ...(options.systemPrompt?.trim()
+              ? ['-c', `developer_instructions=${JSON.stringify(options.systemPrompt.trim())}`]
+              : []),
+            ...(options.mcpServerUrl
+              ? ['-c', `mcp_servers.lobehub.url=${JSON.stringify(options.mcpServerUrl)}`]
+              : []),
+          ]
         : undefined,
     extraArgs: options.extraArgs ?? [],
     includePartialMessages: options.includePartialMessages ?? false,

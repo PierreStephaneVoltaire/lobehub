@@ -129,8 +129,9 @@ export const buildAgentProfileTabOptions = ({
   const showEnvironment = (canConfigure && !hosted) || active === 'environment';
   // Where a hosted agent's runs wait for it, and the keys it takes them with.
   const showInbox = (canConfigure && hosted) || active === 'inbox';
-  const showTools = (canConfigure && !heterogeneous) || active === 'tools';
-  const showSkills = (canConfigure && !heterogeneous) || active === 'skills';
+  const showTools = (canConfigure && (instructionSupported ?? !heterogeneous)) || active === 'tools';
+  const showSkills =
+    (canConfigure && (instructionSupported ?? !heterogeneous)) || active === 'skills';
   const showCredentials = (canConfigure && !heterogeneous) || active === 'credentials';
   const showOpening = (canConfigure && openingSupported) || active === 'opening';
   const showGraph = (canConfigure && graphSupported) || active === 'graph';

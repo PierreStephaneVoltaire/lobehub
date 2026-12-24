@@ -63,6 +63,7 @@ export {
   buildPlaceholderGenerators,
   cacheEconomicsForProvider,
   collectDocumentReads,
+  formatAgentSenderHeader,
   formatPlaceholderValues,
   getSlicedMessages,
   GroupMessageFlattenProcessor,

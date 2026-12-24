@@ -89,7 +89,15 @@ describe('buildHeterogeneousSystemPrompt', () => {
   });
 
   it('sends nothing to an agent that runs on its own system prompt alone', () => {
-    expect(buildHeterogeneousSystemPrompt('codex', { systemRole: 'Answer.' })).toBeUndefined();
+    expect(buildHeterogeneousSystemPrompt('opencode', { systemRole: 'Answer.' })).toBeUndefined();
+  });
+
+  it('builds a system prompt for Antigravity and Codex as well as Claude Code', () => {
+    for (const agentType of ['claude-code', 'antigravity', 'codex'] as const) {
+      expect(buildHeterogeneousSystemPrompt(agentType, { systemRole: 'Answer.' })).toContain(
+        'Answer.',
+      );
+    }
   });
 
   it('keeps only the identity and the role when the built-in tools are off', () => {

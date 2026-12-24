@@ -96,6 +96,12 @@ export interface LobeBuiltinMcpServerOptions {
    * counts as a wire-level message.
    */
   progressIntervalMs?: number;
+  /**
+   * Whether to register `ask_user_question` on this MCP server (default `true`).
+   * Set `false` for runtimes with native ask-user elicitation (Antigravity ACP,
+   * native Codex) that mount only `extraTools` (`lobehub_search` / `lobehub_exec`).
+   */
+  registerAskUser?: boolean;
 }
 
 interface RegisteredOperation {
@@ -355,7 +361,7 @@ export class LobeBuiltinMcpServer {
     );
     const op = this.operations.get(this.opIdContext.getStore() ?? '');
     if (op?.builtinTools !== 'none') {
-      this.registerAskUserTool(mcp);
+      if (this.options.registerAskUser !== false) this.registerAskUserTool(mcp);
       for (const tool of this.options.extraTools ?? []) this.registerExtraTool(mcp, tool);
     }
     if (op?.callerToolBridge) {

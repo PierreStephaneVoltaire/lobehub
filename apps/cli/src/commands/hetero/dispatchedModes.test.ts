@@ -10,10 +10,12 @@ describe('dispatchedModeSpawnOptions', () => {
     expect(dispatchedModeSpawnOptions('cursor', resolved)).toEqual({});
   });
 
-  it('appends the system prompt for Claude Code only', () => {
+  it('appends the system prompt for Claude Code, Antigravity, and Codex', () => {
     const resolved = { systemPrompt: 'Answer in Chinese.' };
     expect(dispatchedModeSpawnOptions('claude-code', resolved)).toEqual(resolved);
-    expect(dispatchedModeSpawnOptions('codex', resolved)).toEqual({});
+    expect(dispatchedModeSpawnOptions('antigravity', resolved)).toEqual(resolved);
+    expect(dispatchedModeSpawnOptions('codex', resolved)).toEqual(resolved);
+    expect(dispatchedModeSpawnOptions('opencode', resolved)).toEqual({});
   });
 
   it('denies permission requests for Claude Code only', () => {

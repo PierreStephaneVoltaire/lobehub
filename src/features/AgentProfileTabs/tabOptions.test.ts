@@ -291,7 +291,7 @@ describe('instruction, knowledge, engine, environment, tools and skills tabs', (
     ]);
   });
 
-  it('lists instruction for a heterogeneous agent its core instruction reaches', () => {
+  it('lists instruction, tools and skills for a heterogeneous agent its core instruction reaches', () => {
     const options = buildAgentProfileTabOptions({
       ...base,
       heterogeneous: true,
@@ -303,6 +303,8 @@ describe('instruction, knowledge, engine, environment, tools and skills tabs', (
       'instruction',
       'engine',
       'environment',
+      'tools',
+      'skills',
       'channel',
       'statistics',
     ]);

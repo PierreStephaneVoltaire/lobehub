@@ -1,6 +1,7 @@
 import type { HarnessDefinition } from '../types';
 
 export const antigravityDefinition = {
+  appendsSystemPrompt: true,
   cliDetection: {
     // `agy --help` lists the ACP server from 1.5.6, the release that steers a
     // running turn when another prompt arrives.

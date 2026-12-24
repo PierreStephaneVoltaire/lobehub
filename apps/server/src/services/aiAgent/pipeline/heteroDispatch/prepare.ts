@@ -1,5 +1,6 @@
 import { stripGoalCommand, withConversationGoalPrompt } from '@lobechat/builtin-tool-goal';
 import { LOADING_FLAT } from '@lobechat/const';
+import { formatAgentSenderHeader } from '@lobechat/context-engine';
 import {
   appendAttachedFilesToPrompt,
   buildHeterogeneousSystemPrompt,
@@ -401,13 +402,20 @@ export const prepareHeteroRun = async (
     : pageSelections?.length
       ? formatPageSelections(pageSelections)
       : undefined;
+  const agentSenderHeader =
+    ctx.userMessageId && userMessageMetadata?.agentSender
+      ? formatAgentSenderHeader(ctx.userMessageId, userMessageMetadata.agentSender, {
+          canRunLhCommand: callerToolPlan.builtinTools !== 'none',
+        })
+      : undefined;
   // A share visitor's turn opens by saying who is writing, so the agent stops
   // treating the visitor as the machine's owner and delivers files as Works.
   const baseSystemContext = bareRuntime
-    ? joinSystemContext(providerContext, callerToolPlan.turnContext)
+    ? joinSystemContext(providerContext, agentSenderHeader, callerToolPlan.turnContext)
     : joinSystemContext(
         shareGate ? shareVisitorContextPrompt : undefined,
         providerContext,
+        agentSenderHeader,
         projectContext,
         viewedTaskContext,
         viewedGoalContext,

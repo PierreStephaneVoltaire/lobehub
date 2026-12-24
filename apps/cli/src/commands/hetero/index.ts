@@ -142,12 +142,14 @@ const spawnAgentOrRuntime = (
       commandPath: spawnOpts.command!,
       cwd: spawnOpts.cwd ?? process.cwd(),
       env: { ...process.env, ...spawnOpts.env },
+      mcpServerUrl: spawnOpts.mcpServerUrl,
       onProcessGroupChange: nativeCodex.onProcessGroupChange,
       onRawStdout,
       onStartupControl,
       operationId: spawnOpts.operationId,
       prompt: spawnOpts.prompt,
       resumeSessionId: spawnOpts.resumeSessionId,
+      systemPrompt: spawnOpts.systemPrompt,
       uploadImage: spawnOpts.uploadImage,
     });
   const runtimeFactory = spawnRuntimeRegistry[spawnOpts.agentType as LocalHeterogeneousAgentType];
@@ -450,6 +452,7 @@ const exec = async (options: ExecOptions): Promise<void> => {
     askBridge,
     askMcpConfigPath,
     dispose: disposeInterventionRelay,
+    lobeMcpUrl,
   } = await startInterventionRelay({
     agentType,
     codexAppServer: options.codexAppServer,
@@ -881,6 +884,7 @@ const exec = async (options: ExecOptions): Promise<void> => {
     // Keep Claude Code's stdin open while it can still use input: closing it
     // early makes print mode kill background tasks after 10 minutes.
     liveInput: options.type === 'claude-code',
+    ...(lobeMcpUrl && { mcpServerUrl: lobeMcpUrl }),
     operationId,
     // Claude Code permission mode, Codex Plan switch.
     ...dispatchedModeSpawnOptions(options.type, resolved),

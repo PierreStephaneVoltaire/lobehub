@@ -27,7 +27,7 @@ export const dispatchedModeSpawnOptions = (
   ...(agentType === 'claude-code' && resolved.denyToolPermissions && { denyToolPermissions: true }),
   ...(agentType === 'claude-code' &&
     resolved.permissionMode && { permissionMode: resolved.permissionMode }),
-  ...(agentType === 'claude-code' &&
+  ...((agentType === 'claude-code' || agentType === 'antigravity' || agentType === 'codex') &&
     resolved.systemPrompt && { systemPrompt: resolved.systemPrompt }),
   ...(agentType === 'codex' &&
     resolved.collaborationMode && { collaborationMode: resolved.collaborationMode }),

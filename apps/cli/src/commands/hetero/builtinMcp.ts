@@ -60,3 +60,27 @@ export const startLobeCcMcpServer = async (
   );
   return { bridge, callerToolBridge, configPath, server };
 };
+
+/**
+ * Start a lightweight HTTP MCP server exposing only `lobehub_search` /
+ * `lobehub_exec` (no `ask_user_question`) for runtimes that already handle
+ * ask-user natively (Antigravity ACP, Codex).
+ */
+export const startLobeToolsMcpServer = async (
+  operationId: string,
+  bridge: AskUserBridge,
+  builtinTools?: HeteroBuiltinTools,
+) => {
+  const server = new LobeBuiltinMcpServer({
+    extraTools: buildLobeHubMcpTools({
+      exec: async (opId, input) =>
+        (await getTrpcClient()).aiAgent.heteroToolExec.mutate({ ...input, operationId: opId }),
+      search: async (opId, input) =>
+        (await getTrpcClient()).aiAgent.heteroToolSearch.mutate({ ...input, operationId: opId }),
+    }),
+    registerAskUser: false,
+  });
+  await server.start();
+  server.registerOperation(operationId, bridge, { builtinTools });
+  return { server, url: server.urlForOperation(operationId) };
+};
