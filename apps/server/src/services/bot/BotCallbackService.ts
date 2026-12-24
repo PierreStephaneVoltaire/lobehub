@@ -27,6 +27,7 @@ import { SystemAgentService } from '@/server/services/systemAgent';
 import { AgentBridgeService } from './AgentBridgeService';
 import { runDeferredReplay, scheduleDeferredReplay } from './deferredReplay';
 import { recordNoReplyLabel } from './noReplyLabel';
+import { buildBotFallbackTopicTitle } from './topicTitle';
 import type {
   BotMessageAttachment,
   BotReplyLocale,
@@ -137,6 +138,8 @@ export interface BotCallbackBody {
   shouldContinue?: boolean;
   stepType?: 'call_llm' | 'call_tool';
   thinking?: boolean;
+  /** Channel name from the platform (e.g. Discord guild channel name) */
+  channelName?: string;
   /** Thread name from the platform (e.g. Discord thread title) */
   threadName?: string;
   toolCalls?: number;
@@ -961,11 +964,16 @@ export class BotCallbackService {
         if (topic?.title) return;
 
         const systemAgent = new SystemAgentService(this.db, userId, body.workspaceId ?? undefined);
-        const title = await systemAgent.generateTopicTitle({
-          lastAssistantContent,
-          topicId,
-          userPrompt,
-        });
+        const title =
+          (await systemAgent.generateTopicTitle({
+            lastAssistantContent,
+            topicId,
+            userPrompt,
+          })) ||
+          buildBotFallbackTopicTitle({
+            channelName: body.channelName,
+            userPrompt,
+          });
         if (!title) return;
 
         await topicModel.update(topicId, { title });

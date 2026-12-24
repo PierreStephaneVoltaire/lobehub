@@ -327,6 +327,7 @@ export async function executeWithCallback(
   const callbackUrl = '/api/agent/webhooks/bot-callback';
   const webhookBody = {
     applicationId: botContext?.applicationId,
+    channelName: channelContext?.channel?.name,
     // Forward the messenger discriminator (set by MessengerRouter for runs
     // originated by the shared Messenger bot). The callback uses this — not
     // the synthetic applicationId shape — to decide which credential source

@@ -28,6 +28,7 @@ import {
   renderStopped,
   splitMessage,
 } from '../replyTemplate';
+import { buildBotFallbackTopicTitle } from '../topicTitle';
 import { recordWakeRunOutcome } from '../wake/scheduler';
 import type {
   BridgeExecutionDeps,
@@ -435,27 +436,53 @@ export async function executeWithHooksLocalMode(
                     // Fire-and-forget: summarize topic title in DB. Only when
                     // we have text to summarize on — image-only replies skip
                     // title generation (the prompt itself still drives it on
-                    // the next round).
+                    // the next round). Falls back to a clean prompt/channel
+                    // title when LLM summarization is unavailable or fails so
+                    // bot topics never stay blank ("Default topic").
                     if (resolvedTopicId && prompt && lastAssistantContent) {
+                      const userSetThreadName =
+                        typeof webhookBody.threadName === 'string'
+                          ? webhookBody.threadName
+                          : undefined;
                       const topicModel = new TopicModel(deps.db, deps.userId, deps.workspaceId);
                       topicModel
                         .findById(resolvedTopicId)
                         .then(async (topic) => {
                           if (topic?.title) return;
 
+                          if (userSetThreadName) {
+                            await topicModel.update(resolvedTopicId, { title: userSetThreadName });
+                            return;
+                          }
+
                           const systemAgent = new SystemAgentService(
                             deps.db,
                             deps.userId,
                             deps.workspaceId,
                           );
-                          const title = await systemAgent.generateTopicTitle({
-                            lastAssistantContent,
-                            topicId: resolvedTopicId,
-                            userPrompt: prompt,
-                          });
+                          const title =
+                            (await systemAgent.generateTopicTitle({
+                              lastAssistantContent,
+                              topicId: resolvedTopicId,
+                              userPrompt: prompt,
+                            })) ||
+                            buildBotFallbackTopicTitle({
+                              channelName: channelContext?.channel?.name,
+                              userPrompt: prompt,
+                            });
                           if (!title) return;
 
                           await topicModel.update(resolvedTopicId, { title });
+
+                          const messenger = client?.getMessenger?.(thread.id);
+                          if (messenger?.updateThreadName) {
+                            messenger.updateThreadName(title).catch((error) => {
+                              log(
+                                'executeWithCallback[local]: failed to update thread name: %O',
+                                error,
+                              );
+                            });
+                          }
                         })
                         .catch((error) => {
                           log(
@@ -492,7 +519,7 @@ export async function executeWithHooksLocalMode(
           ],
           prompt,
           signal,
-          title: '',
+          title: typeof webhookBody.threadName === 'string' ? webhookBody.threadName : '',
           trigger,
           userInterventionConfig: { approvalMode: 'headless' },
         }),
