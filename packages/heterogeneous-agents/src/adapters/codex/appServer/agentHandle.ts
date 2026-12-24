@@ -37,6 +37,8 @@ export interface CodexAgentHandleOptions {
   cwd: string;
   /** Environment inherited by the native process. */
   env: NodeJS.ProcessEnv;
+  /** Optional HTTP MCP server URL exposing LobeHub platform tools (`lobehub_search` / `lobehub_exec`). */
+  mcpServerUrl?: string;
   /** Each detached app-server process group, started and exited. */
   onProcessGroupChange?: CodexAppServerClientOptions['onProcessGroupChange'];
   /** Raw native protocol trace callback. */
@@ -52,6 +54,8 @@ export interface CodexAgentHandleOptions {
    * whether to retry fresh with its transcript fallback.
    */
   resumeSessionId?: string;
+  /** Agent core instruction appended as Codex developerInstructions on the thread. */
+  systemPrompt?: string;
   uploadImage?: UploadHeterogeneousImage;
 }
 
@@ -128,6 +132,7 @@ export const createCodexAgentHandle = async (
   // The same per-turn context is consumed by the shared app-server isolation contract.
   threadParams.config = {
     ...threadParams.config,
+    ...(options.mcpServerUrl && { 'mcp_servers.lobehub.url': options.mcpServerUrl }),
     ...Object.fromEntries(
       Object.entries(provenance).map(([key, value]) => [
         `shell_environment_policy.set.${key}`,
@@ -135,6 +140,9 @@ export const createCodexAgentHandle = async (
       ]),
     ),
   };
+  if (options.systemPrompt?.trim()) {
+    threadParams.developerInstructions = options.systemPrompt.trim();
+  }
   const session = new CodexThreadSession({
     client,
     initialThreadId: options.resumeSessionId,

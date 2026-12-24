@@ -108,8 +108,16 @@ const resolveModelValue = (
   return variants.length === 1 ? variants[0] : model;
 };
 
+export interface AntigravityAcpHttpMcpServer {
+  headers: Array<{ name: string; value: string }>;
+  name: string;
+  type: 'http';
+  url: string;
+}
+
 export interface AntigravityAcpSessionOptions extends AcpAgentSessionOptions {
   askUserBridge?: AskUserBridge;
+  mcpServers?: AntigravityAcpHttpMcpServer[];
   onModel?: (model: string) => void;
   prompt: AntigravityAcpPromptBlock[];
 }
@@ -411,7 +419,10 @@ export class AntigravityAcpSession extends AcpAgentSession<
   private async openSession(
     initialized: AntigravityAcpInitializeResult,
   ): Promise<AntigravityAcpSessionResult> {
-    const params = { cwd: this.options.cwd, mcpServers: [] };
+    const params = {
+      cwd: this.options.cwd,
+      mcpServers: this.options.mcpServers ?? [],
+    };
     const resumeSessionId = this.options.resumeSessionId;
     if (!resumeSessionId) {
       return this.client.request<AntigravityAcpSessionResult>('session/new', params);

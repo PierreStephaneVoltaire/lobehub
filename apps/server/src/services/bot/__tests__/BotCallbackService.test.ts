@@ -1333,12 +1333,37 @@ describe('BotCallbackService', () => {
       });
     });
 
-    it('should not update thread name when generated title is empty', async () => {
+    it('should fall back to a cleaned prompt title when generated title is empty', async () => {
       mockFindById.mockResolvedValue({ title: null });
       mockGenerateTopicTitle.mockResolvedValue('');
       mockTopicUpdate.mockResolvedValue(undefined);
 
-      const body = makeBody(completedThreadEvent());
+      const body = makeBody({
+        ...completedThreadEvent(),
+        userPrompt: '<speaker id="1" username="u" />\nCheck my squat block',
+      });
+
+      await service.handleCallback(body);
+
+      await vi.waitFor(() => {
+        expect(mockTopicUpdate).toHaveBeenCalledWith('topic-1', {
+          title: 'Check my squat block',
+        });
+      });
+      await vi.waitFor(() => {
+        expect(mockUpdateThreadName).toHaveBeenCalledWith('Check my squat block');
+      });
+    });
+
+    it('should not update topic or thread name when both generated title and prompt text are empty', async () => {
+      mockFindById.mockResolvedValue({ title: null });
+      mockGenerateTopicTitle.mockResolvedValue('');
+      mockTopicUpdate.mockResolvedValue(undefined);
+
+      const body = makeBody({
+        ...completedThreadEvent(),
+        userPrompt: '<speaker id="1" username="u" />\n   ',
+      });
 
       await service.handleCallback(body);
 

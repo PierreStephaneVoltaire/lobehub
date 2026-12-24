@@ -109,7 +109,7 @@ export async function executeWithHooksQueueMode(
         ],
         prompt,
         signal,
-        title: '',
+        title: typeof webhookBody.threadName === 'string' ? webhookBody.threadName : '',
         trigger,
         userInterventionConfig: { approvalMode: 'headless' },
       }),

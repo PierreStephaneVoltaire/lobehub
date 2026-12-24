@@ -10,7 +10,7 @@ import type { AgentStreamEvent } from '@lobechat/heterogeneous-agents/spawn';
 
 import { getTrpcClient } from '../../api/client';
 import type { CoalescingBatchIngester } from '../../utils/CoalescingBatchIngester';
-import { startLobeCcMcpServer } from './builtinMcp';
+import { startLobeCcMcpServer, startLobeToolsMcpServer } from './builtinMcp';
 import {
   type CallerToolResponseData,
   resolveCallerToolResponse,
@@ -45,6 +45,7 @@ export const startInterventionRelay = async ({
   let askBridge: AskUserBridge | undefined;
   let callerToolBridge: CallerToolBridge | undefined;
   let askMcpConfigPath: string | undefined;
+  let lobeMcpUrl: string | undefined;
   const askPollAbort = new AbortController();
   const pause = (ms: number) =>
     delay(ms, undefined, { signal: askPollAbort.signal }).catch(() => undefined);
@@ -59,12 +60,21 @@ export const startInterventionRelay = async ({
     agentType === 'droid'
       ? agentType
       : undefined;
-  if (serverIngester && (mcpAskUserProvider || nativeAskUserProvider)) {
+  const supportsLobeToolsMcp =
+    (agentType === 'antigravity' || agentType === 'codex') && resolved.builtinTools !== 'none';
+  if (serverIngester && (mcpAskUserProvider || nativeAskUserProvider || supportsLobeToolsMcp)) {
     if (nativeAskUserProvider) {
       askBridge = new AskUserBridge(operationId, {
         identifier: nativeAskUserProvider === 'cursor' ? 'claude-code' : nativeAskUserProvider,
         provider: nativeAskUserProvider,
       });
+      if (supportsLobeToolsMcp) {
+        ({ server: askServer, url: lobeMcpUrl } = await startLobeToolsMcpServer(
+          operationId,
+          askBridge,
+          resolved.builtinTools,
+        ));
+      }
     } else if (mcpAskUserProvider) {
       ({
         bridge: askBridge,
@@ -76,6 +86,16 @@ export const startInterventionRelay = async ({
         callerTools: resolved.callerTools,
         emit: (event) => serverIngester!.push(event),
       }));
+    } else if (supportsLobeToolsMcp) {
+      askBridge = new AskUserBridge(operationId, {
+        identifier: agentType,
+        provider: agentType,
+      });
+      ({ server: askServer, url: lobeMcpUrl } = await startLobeToolsMcpServer(
+        operationId,
+        askBridge,
+        resolved.builtinTools,
+      ));
     }
 
     // (i) Forward every bridge event into the same ordered durable ingest path
@@ -159,5 +179,5 @@ export const startInterventionRelay = async ({
     if (askMcpConfigPath) await unlink(askMcpConfigPath).catch(() => {});
   };
 
-  return { askBridge, askMcpConfigPath, dispose };
+  return { askBridge, askMcpConfigPath, dispose, lobeMcpUrl };
 };

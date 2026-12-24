@@ -375,7 +375,9 @@ describe('hetero exec command', () => {
     });
 
     const command = runCmd(['hetero', 'exec', '--type', 'codex', '--prompt', 'hi']);
-    for (let i = 0; i < 20 && !sigintHandler; i += 1) await Promise.resolve();
+    await vi.waitFor(() => {
+      expect(sigintHandler).toBeDefined();
+    });
 
     sigintHandler?.();
     expect(kill).not.toHaveBeenCalled();
@@ -1392,7 +1394,9 @@ describe('hetero exec command', () => {
       '--render',
       'none',
     ]);
-    for (let i = 0; i < 20 && !sigintHandler; i += 1) await Promise.resolve();
+    await vi.waitFor(() => {
+      expect(sigintHandler).toBeDefined();
+    });
 
     sigintHandler?.();
     // The signal can land before the async spawn binds `handle`; the remembered

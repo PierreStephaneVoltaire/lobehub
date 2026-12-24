@@ -175,8 +175,21 @@ export const spawnAntigravityAcpAgent = async (
   command: string,
   cwd: string,
 ): Promise<SpawnAgentHandle> => {
-  const prompt = await buildAntigravityAcpPrompt(options.prompt, options.inputOptions);
+  const basePrompt = await buildAntigravityAcpPrompt(options.prompt, options.inputOptions);
+  const prompt =
+    !options.resumeSessionId && options.systemPrompt?.trim()
+      ? [
+          {
+            text: `<lobehub_agent_instructions>\n${options.systemPrompt.trim()}\n</lobehub_agent_instructions>`,
+            type: 'text' as const,
+          },
+          ...basePrompt,
+        ]
+      : basePrompt;
   const bridge = createAcpSpawnBridge();
+  const mcpServers = options.mcpServerUrl
+    ? [{ headers: [], name: 'lobehub', type: 'http' as const, url: options.mcpServerUrl }]
+    : undefined;
   const session = new AntigravityAcpSession({
     args: options.extraArgs ?? [],
     askUserBridge: options.askUserBridge,
@@ -185,6 +198,7 @@ export const spawnAntigravityAcpAgent = async (
     cwd,
     detached: options.detached,
     env: getHeterogeneousAgentSpawnEnv('antigravity', options.env, process.env),
+    ...(mcpServers && { mcpServers }),
     onEvents: bridge.onEvents,
     onRawMessage: teeAcpRawStdout(options.onRawStdout),
     onRuntimeStatus: () => {},

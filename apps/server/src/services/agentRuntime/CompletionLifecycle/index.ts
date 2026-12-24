@@ -33,6 +33,7 @@ import {
 } from './intervention';
 import { buildLifecycleEvent, extractErrorMessage } from './lifecycleEvent';
 import { extractOutboundAttachments, extractTextFromMessageContent } from './messageContent';
+import { notifyParentTopicOnCompletion } from './parentWakeup';
 import { type CompletionTransition, persistCompletion, settleRunThread } from './persistence';
 import { recallUserOnCompletion } from './recall';
 import { emitSignalEvents, isAgentShareRun } from './signals';
@@ -603,6 +604,31 @@ export class CompletionLifecycle {
       ) {
         const onTopicRunSettled = this.onTopicRunSettled;
         after(() => onTopicRunSettled({ operationId, topicId: settledTopicId }));
+      }
+
+      // Reactively wake a parent conversation (`topic.metadata.openedBy`) when
+      // a child topic opened via `lh topic send --new` finishes or fails.
+      if (
+        settledTopicId &&
+        reason !== 'waiting_for_human' &&
+        reason !== 'waiting_for_async_tool' &&
+        !runOrigin.lineage?.parentOperationId &&
+        runOrigin.lineage?.isSubAgent !== true &&
+        runOrigin.lineage?.orchestrationRole !== 'member' &&
+        !isAgentShareRun(state)
+      ) {
+        const deps = this.deps();
+        const wakeupParams = {
+          childAgentId: typeof runOrigin.agentId === 'string' ? runOrigin.agentId : undefined,
+          deliverable: event.lastAssistantContent,
+          errorMessage: reason === 'error' ? extractErrorMessage(state?.error) : undefined,
+          operationId,
+          reason,
+          startedAt: metadata?.startedAt,
+          topicId: settledTopicId,
+          userId: runOrigin.userId || this.userId,
+        };
+        after(() => notifyParentTopicOnCompletion(deps, wakeupParams));
       }
 
       // Delivery checker: on a successful completion, run the confirmed verify
