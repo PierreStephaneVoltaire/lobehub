@@ -1,0 +1,76 @@
+name: Build & Release Patched CLI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+    paths:
+      - 'apps/cli/**'
+      - 'packages/**'
+      - '.github/workflows/build-release-cli.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-release-cli-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.4.1
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Install root and CLI workspace dependencies
+        run: |
+          pnpm install --filter . --no-lockfile
+          pnpm --dir apps/cli install
+
+      - name: Build patched CLI bundle
+        working-directory: apps/cli
+        run: |
+          node scripts/ensureWorkspaceLinks.ts
+          pnpm exec tsdown
+          pnpm exec tsdown src/daemon/maintenanceWorker.ts --no-config --no-clean --format esm --target node22
+          node scripts/copyReportTemplate.ts
+          test -s dist/index.js
+          test -s dist/maintenanceWorker.mjs
+          grep -q "LOBEHUB_ALLOW_SERVER_AGENT_CREDENTIAL" dist/index.js
+          grep -q "LOBEHUB_ALLOW_API_BILLING" dist/index.js
+
+      - name: Pack tarball and smoke check
+        working-directory: apps/cli
+        run: |
+          PACKED=$(npm pack --silent | tail -n 1)
+          mv "$PACKED" lobehub-cli.tgz
+          test -s lobehub-cli.tgz
+          node dist/index.js --version
+
+      - name: Publish rolling cli-latest GitHub Release
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION=$(jq -r '.version' package.json)
+          CLI_VERSION=$(jq -r '.version' apps/cli/package.json)
+          SHORT_SHA="${GITHUB_SHA::8}"
+          TITLE="LobeHub CLI (v${VERSION} / ${CLI_VERSION})"
+          NOTES=$(printf 'Patched LobeHub CLI (`@lobehub/cli` %s, upstream LobeHub `v%s`, commit `%s`).\n\nInstall / update:\n```bash\nnpm install -g https://github.com/%s/releases/download/cli-latest/lobehub-cli.tgz\n```' "$CLI_VERSION" "$VERSION" "$SHORT_SHA" "$GITHUB_REPOSITORY")
+
+          if gh release view cli-latest >/dev/null 2>&1; then
+            gh release upload cli-latest apps/cli/lobehub-cli.tgz --clobber
+            gh release edit cli-latest --title "$TITLE" --notes "$NOTES"
+          else
+            gh release create cli-latest apps/cli/lobehub-cli.tgz --target "$GITHUB_SHA" --title "$TITLE" --notes "$NOTES"
+          fi
