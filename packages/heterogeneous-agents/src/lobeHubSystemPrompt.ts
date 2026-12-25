@@ -102,10 +102,10 @@ export const credentialRequestPrompt =
 /**
  * What a run appends to an external agent's own system prompt (`systemPrompt`
  * on the `lh hetero exec` input and on a desktop-local spawn; Claude Code
- * `--append-system-prompt-file`): the identity line, the file-upload rule, the
- * Computer Use rule, the persistent-terminal rule, the credential rule when the
- * run may ask for keys, then the agent's core instruction, so the author's own
- * words come last. The system prompt is never shown as words the user said.
+ * `--append-system-prompt-file`): the agent's core instruction first, then the
+ * identity line, the file-upload rule, the Computer Use rule, the
+ * persistent-terminal rule, and the credential rule when the run may ask for
+ * keys. The system prompt is never shown as words the user said.
  *
  * Undefined for an agent that runs on its own system prompt alone.
  */
@@ -130,7 +130,7 @@ export const buildHeterogeneousSystemPrompt = (
           persistentTerminalPrompt,
           ...(options.credentialRequests ? [credentialRequestPrompt] : []),
         ];
-  return [lobeHubIdentityPrompt, ...toolRules, options.systemRole?.trim()]
+  return [options.systemRole?.trim(), lobeHubIdentityPrompt, ...toolRules]
     .filter(Boolean)
     .join('\n\n');
 };

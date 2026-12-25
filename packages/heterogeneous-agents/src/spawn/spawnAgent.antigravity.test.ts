@@ -61,4 +61,21 @@ describe('spawnAgent — Antigravity', () => {
     // Read lazily: agy names the session only once it is set up.
     expect(handle.sessionId).toBe('agy-session-1');
   });
+
+  it('forwards systemPrompt directly to AntigravityAcpSession without pre-wrapping the prompt', async () => {
+    const handle = await spawnAgent({
+      agentType: 'antigravity',
+      command: 'agy',
+      cwd: process.cwd(),
+      operationId: 'op-2',
+      prompt: 'hello user',
+      systemPrompt: 'Follow system role.',
+    });
+
+    const [session] = sessions;
+    expect(session.options.systemPrompt).toBe('Follow system role.');
+    expect(session.options.prompt).toEqual([{ text: 'hello user', type: 'text' }]);
+
+    await handle.exit;
+  });
 });

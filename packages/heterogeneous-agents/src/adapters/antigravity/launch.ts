@@ -40,6 +40,8 @@ export interface AntigravityAcpLaunch {
   /** Full `agy` argv. */
   args: string[];
   effort?: string;
+  /** Caller explicitly selected an agent with `--agent` / `--agent=...`. */
+  hasExplicitAgent?: boolean;
   mode?: string;
   model?: string;
 }
@@ -62,6 +64,7 @@ export const buildAntigravityAcpLaunch = (extraArgs: string[] = []): Antigravity
 
     const key = SESSION_CONFIG_FLAGS[flag as keyof typeof SESSION_CONFIG_FLAGS];
     if (!key) {
+      if (flag === '--agent') launch.hasExplicitAgent = true;
       if (arg !== '--dangerously-skip-permissions') launch.args.push(arg);
       continue;
     }

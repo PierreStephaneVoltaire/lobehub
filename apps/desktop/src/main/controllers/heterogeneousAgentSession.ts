@@ -693,6 +693,7 @@ export const sendPromptWithAcpSession = async (
         session.modelSource = 'antigravity-acp';
       },
       prompt,
+      systemPrompt: session.systemPrompt,
     });
     session.antigravityAcpSession = antigravityAcpSession;
     await runInteractiveAcpSession(host, {

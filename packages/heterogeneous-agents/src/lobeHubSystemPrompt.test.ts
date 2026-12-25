@@ -11,11 +11,11 @@ import {
 } from './lobeHubSystemPrompt';
 
 describe('buildHeterogeneousSystemPrompt', () => {
-  it("tells an ordinary run where it runs and how to show files, then the agent's core instruction", () => {
+  it("puts the agent's core instruction before where it runs and how to show files", () => {
     expect(
       buildHeterogeneousSystemPrompt('claude-code', { systemRole: '  Answer in Chinese.\n' }),
     ).toBe(
-      `${lobeHubIdentityPrompt}\n\n${remoteViewerFilePrompt}\n\n${computerUsePrompt}\n\n${persistentTerminalPrompt}\n\nAnswer in Chinese.`,
+      `Answer in Chinese.\n\n${lobeHubIdentityPrompt}\n\n${remoteViewerFilePrompt}\n\n${computerUsePrompt}\n\n${persistentTerminalPrompt}`,
     );
   });
 
@@ -31,7 +31,7 @@ describe('buildHeterogeneousSystemPrompt', () => {
       systemRole: 'Answer in Chinese.',
     });
     expect(prompt).toBe(
-      `${lobeHubIdentityPrompt}\n\n${remoteViewerFilePrompt}\n\n${computerUsePrompt}\n\n${persistentTerminalPrompt}\n\n${credentialRequestPrompt}\n\nAnswer in Chinese.`,
+      `Answer in Chinese.\n\n${lobeHubIdentityPrompt}\n\n${remoteViewerFilePrompt}\n\n${computerUsePrompt}\n\n${persistentTerminalPrompt}\n\n${credentialRequestPrompt}`,
     );
     expect(credentialRequestPrompt).toContain('lh vault request');
     expect(credentialRequestPrompt).toContain('never ask the person to paste it');
@@ -100,10 +100,10 @@ describe('buildHeterogeneousSystemPrompt', () => {
     }
   });
 
-  it('keeps only the identity and the role when the built-in tools are off', () => {
+  it('keeps only the role and identity when the built-in tools are off', () => {
     expect(
       buildHeterogeneousSystemPrompt('claude-code', { builtinTools: 'none', systemRole: 'Role' }),
-    ).toBe(`${lobeHubIdentityPrompt}\n\nRole`);
+    ).toBe(`Role\n\n${lobeHubIdentityPrompt}`);
   });
 });
 
