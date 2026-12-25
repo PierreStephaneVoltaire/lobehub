@@ -18,6 +18,7 @@ jobs:
         with:
           fetch-depth: 0
           ref: main
+          token: ${{ secrets.UPSTREAM_SYNC_TOKEN || secrets.GITHUB_TOKEN }}
 
       - name: Fetch latest stable upstream tag
         id: tag
@@ -35,7 +36,7 @@ jobs:
       - name: Merge and open auto-merge PR
         if: steps.tag.outputs.up_to_date == 'false'
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.UPSTREAM_SYNC_TOKEN || secrets.GITHUB_TOKEN }}
           TAG: ${{ steps.tag.outputs.latest }}
         run: |
           BRANCH="sync/${TAG}"
@@ -54,7 +55,7 @@ jobs:
               --head "$BRANCH" \
               --title "chore(sync): merge upstream ${TAG}" \
               --body "Clean merge of upstream \`lobehub/lobehub\` tag \`${TAG}\`.")
-            gh pr merge "$PR_URL" --auto --merge
+            gh pr merge "$PR_URL" --auto --merge || gh pr merge "$PR_URL" --merge
           else
             CONFLICTS=$(git diff --name-only --diff-filter=U)
             git merge --abort
