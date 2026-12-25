@@ -1,0 +1,22 @@
+diff --git a/dist/index.js b/dist/index.js
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -2562,7 +2562,17 @@
+           "Content-Type": "application/json",
+           "x-discord-gateway-token": botToken
+         },
+-        body: JSON.stringify(event)
++        body: JSON.stringify(event, (function () {
++          const ancestors = [];
++          return function (_key, value) {
++          if (value && typeof value === "object") {
++            while (this !== ancestors.at(-1) && ancestors.length) ancestors.pop();
++            if (ancestors.includes(value)) return void 0;
++            ancestors.push(value);
++          }
++          return value;
++          };
++        })())
+       });
+       if (response.ok) {
+         this.logger.debug("Gateway event forwarded successfully", {

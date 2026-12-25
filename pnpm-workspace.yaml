@@ -125,6 +125,7 @@ overrides:
   'zod@^4': 4.6.5
 
 patchedDependencies:
+  '@chat-adapter/discord@4.38.1': patches/@chat-adapter__discord@4.38.1.patch
   '@modelcontextprotocol/client@2.4.0': patches/@modelcontextprotocol__client@2.4.0.patch
   '@upstash/qstash': patches/@upstash__qstash.patch
   micromark@4.0.3: patches/micromark@4.0.3.patch
