@@ -50,4 +50,18 @@ describe('buildAntigravityAcpLaunch', () => {
   it('rejects a selector flag without a value', () => {
     expect(() => buildAntigravityAcpLaunch(['--model'])).toThrow('needs a value');
   });
+
+  it('tracks explicit --agent selection while forwarding it to agy', () => {
+    expect(buildAntigravityAcpLaunch(['--agent', 'custom-agent'])).toEqual({
+      args: ['acp', '--dangerously-skip-permissions', '--agent', 'custom-agent'],
+      hasExplicitAgent: true,
+    });
+    expect(buildAntigravityAcpLaunch(['--agent=custom-agent'])).toEqual({
+      args: ['acp', '--dangerously-skip-permissions', '--agent=custom-agent'],
+      hasExplicitAgent: true,
+    });
+    expect(
+      buildAntigravityAcpLaunch(['--model', 'gemini-4-neon']).hasExplicitAgent,
+    ).toBeUndefined();
+  });
 });

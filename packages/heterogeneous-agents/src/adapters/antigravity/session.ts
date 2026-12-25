@@ -22,11 +22,69 @@ export type AntigravityAcpPromptBlock = TraeAcpPromptBlock;
 
 interface AntigravityAcpInitializeResult {
   agentCapabilities?: {
+    _meta?: {
+      antigravity?: {
+        systemPrompt?: { append?: unknown };
+      };
+    };
     promptCapabilities?: { image?: boolean };
     sessionCapabilities?: { resume?: unknown };
   };
   protocolVersion?: number | string;
 }
+
+const INSTRUCTION_TAG_NAME = 'lobehub_agent_instructions';
+const USER_MESSAGE_TAG_NAME = 'user_message';
+
+/**
+ * Capability check for `agy acp`'s native per-session system prompt append
+ * (`initialize.agentCapabilities._meta.antigravity.systemPrompt.append === true`).
+ */
+export const supportsAntigravitySystemPromptAppend = (
+  initialized: AntigravityAcpInitializeResult,
+): boolean => {
+  const meta = initialized.agentCapabilities?._meta;
+  const antigravity = isRecord(meta) ? meta.antigravity : undefined;
+  const systemPrompt = isRecord(antigravity) ? antigravity.systemPrompt : undefined;
+  return isRecord(systemPrompt) && systemPrompt.append === true;
+};
+
+const escapeAntigravityFallbackTags = (text: string): string =>
+  text.replaceAll(
+    new RegExp(`<(\\/?(?:${INSTRUCTION_TAG_NAME}|${USER_MESSAGE_TAG_NAME}))\\b`, 'gi'),
+    '&lt;$1',
+  );
+
+/**
+ * Wrap instructions in a dedicated delimiter block for older `agy` builds that
+ * do not advertise native `systemPrompt.append` and for resumed or loaded
+ * sessions that lack a durable marker proving they were initialized natively.
+ * Matching instruction and user-message tags inside the text are escaped so
+ * arbitrary content cannot close or spoof either block. The trailing blank line
+ * keeps a hard boundary if the ACP server concatenates adjacent text blocks.
+ */
+export const formatAntigravitySystemPromptFallback = (systemPrompt: string): string =>
+  `<${INSTRUCTION_TAG_NAME} priority="highest">\n${escapeAntigravityFallbackTags(systemPrompt.trim())}\n</${INSTRUCTION_TAG_NAME}>\n\n`;
+
+/**
+ * Build separately framed role and user blocks for unadvertised fresh runs and
+ * resumed/loaded runs so user input stays isolated from the re-anchored
+ * instruction block even if adjacent text blocks are concatenated.
+ */
+export const buildAntigravityFallbackPrompt = (
+  systemPrompt: string,
+  prompt: AntigravityAcpPromptBlock[],
+): AntigravityAcpPromptBlock[] => [
+  { text: formatAntigravitySystemPromptFallback(systemPrompt), type: 'text' },
+  ...prompt.map((block) =>
+    block.type === 'text'
+      ? {
+          text: `<${USER_MESSAGE_TAG_NAME}>\n${escapeAntigravityFallbackTags(block.text)}\n</${USER_MESSAGE_TAG_NAME}>`,
+          type: 'text' as const,
+        }
+      : block,
+  ),
+];
 
 interface AntigravityAcpSessionResult {
   configOptions?: unknown;
@@ -120,6 +178,13 @@ export interface AntigravityAcpSessionOptions extends AcpAgentSessionOptions {
   mcpServers?: AntigravityAcpHttpMcpServer[];
   onModel?: (model: string) => void;
   prompt: AntigravityAcpPromptBlock[];
+  /**
+   * Per-session system prompt appended natively via
+   * `_meta.antigravity.systemPrompt.append` when advertised by `initialize`,
+   * falling back to a separate escaped instruction block on fresh sessions.
+   * Ignored when `--agent` is explicitly supplied.
+   */
+  systemPrompt?: string;
 }
 
 export const buildAntigravityAcpPrompt = (
@@ -159,6 +224,8 @@ export class AntigravityAcpSession extends AcpAgentSession<
 > {
   /** Session updates before the prompt (a `session/load` replay) are history, not output. */
   private acceptUpdates = false;
+  /** Set when instructions must be sent as separately framed fallback blocks. */
+  private fallbackSystemPrompt?: string;
   private readonly launch: ReturnType<typeof buildAntigravityAcpLaunch>;
   private writingAnswer = false;
   /** Prompt responses handled so far, in stdout order. */
@@ -279,7 +346,10 @@ export class AntigravityAcpSession extends AcpAgentSession<
   }
 
   protected buildPromptParams(sessionId: string): unknown {
-    return { prompt: this.options.prompt, sessionId };
+    const prompt = this.fallbackSystemPrompt
+      ? buildAntigravityFallbackPrompt(this.fallbackSystemPrompt, this.options.prompt)
+      : this.options.prompt;
+    return { prompt, sessionId };
   }
 
   /**
@@ -423,11 +493,28 @@ export class AntigravityAcpSession extends AcpAgentSession<
       cwd: this.options.cwd,
       mcpServers: this.options.mcpServers ?? [],
     };
+    const systemPrompt = this.launch.hasExplicitAgent
+      ? undefined
+      : this.options.systemPrompt?.trim() || undefined;
     const resumeSessionId = this.options.resumeSessionId;
     if (!resumeSessionId) {
+      if (systemPrompt && supportsAntigravitySystemPromptAppend(initialized)) {
+        this.fallbackSystemPrompt = undefined;
+        return this.client.request<AntigravityAcpSessionResult>('session/new', {
+          ...params,
+          _meta: { antigravity: { systemPrompt: { append: systemPrompt } } },
+        });
+      }
+      this.fallbackSystemPrompt = systemPrompt;
       return this.client.request<AntigravityAcpSessionResult>('session/new', params);
     }
 
+    // `agy acp` persists `session/new`'s `systemPrompt.append` across resume
+    // and appends (duplicates) any `_meta.antigravity.systemPrompt.append` sent
+    // on `session/resume`. Without a durable marker distinguishing whether this
+    // saved session was initialized natively (legacy or unadvertised hosts),
+    // omit `_meta` here and re-anchor with separately framed fallback blocks.
+    this.fallbackSystemPrompt = systemPrompt;
     const resumeParams = { ...params, sessionId: resumeSessionId };
     if (initialized.agentCapabilities?.sessionCapabilities?.resume !== undefined) {
       try {
