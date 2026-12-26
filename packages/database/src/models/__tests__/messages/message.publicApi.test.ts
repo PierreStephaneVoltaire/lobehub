@@ -78,6 +78,7 @@ const PUBLIC_INSTANCE_METHODS = [
   'queryBySessionId',
   'queryForVisitor',
   'queryLastUserMessageByTopics',
+  'queryRecentMessagesByTopics',
   'queryTopicMessagesByCursor',
   'queryTopicMessageTree',
   'queryTopicTranscript',

@@ -24,6 +24,7 @@ import { renderErrorWithDetails, renderStopped } from '../replyTemplate';
 import { deferWhileTopicBusy } from './deferral';
 import { executeWithCallback } from './execute';
 import { fetchChannelContext, resolveFiles } from './inbound';
+import { resolveTopicContinuation } from './topicContinuation';
 import type {
   ActiveReaction,
   BridgeExecutionDeps,
@@ -376,6 +377,35 @@ export class AgentBridgeService {
       // Fetch channel context for Discord context injection
       const channelContext = await this.fetchChannelContext(thread);
 
+      // Before opening a fresh topic, check whether this message continues an
+      // existing recent topic for the same bot thread.
+      let continuedTopicId: string | undefined;
+      if (
+        !opts.forceNewTopic &&
+        botContext?.platformThreadId &&
+        (client?.shouldExpireIdleTopic?.(thread.id) ?? true)
+      ) {
+        const continuation = await resolveTopicContinuation({
+          agentId,
+          client,
+          db: this.db,
+          message,
+          platformThreadId: botContext.platformThreadId,
+          thread,
+          userId: this.userId,
+          workspaceId: this.workspaceId,
+        });
+        if (continuation.action === 'continue') {
+          continuedTopicId = continuation.topicId;
+          log(
+            'handleMention: continuing topicId=%s via stage=%s (confidence=%.2f)',
+            continuedTopicId,
+            continuation.stage,
+            continuation.confidence,
+          );
+        }
+      }
+
       // Transition from "received" to "thinking" right before we hand off to
       // the agent runtime. The first afterStep hook fires only after the
       // first LLM call completes (often 5-10s), so without this swap the
@@ -404,6 +434,7 @@ export class AgentBridgeService {
           openingReply: opts.openingReply,
           reactionMode,
           replyLocale,
+          ...(continuedTopicId && { topicId: continuedTopicId }),
           trigger: RequestTrigger.Bot,
           wakeKind,
         });
@@ -446,7 +477,7 @@ export class AgentBridgeService {
     const reactionMode = opts.reactionMode ?? DEFAULT_BOT_REACTION_MODE;
     const replyLocale = this.resolveReplyLocale(opts);
     const threadState = await thread.state;
-    const topicId = threadState?.topicId;
+    let topicId = threadState?.topicId;
 
     log(
       'handleSubscribedMessage: agentId=%s, thread=%s, topicId=%s, attachments=%d',
@@ -458,7 +489,7 @@ export class AgentBridgeService {
 
     if (!topicId) {
       log('handleSubscribedMessage: no topicId in thread state, treating as new mention');
-      return this.handleMention(thread, message, opts);
+      return this.handleMention(thread, message, { ...opts, forceNewTopic: true });
     }
 
     // Skip if there's already an active execution for this thread.
@@ -484,7 +515,8 @@ export class AgentBridgeService {
     //   2. the topic belongs to a different agent than the active one — the
     //      user switched agents via /agents, so continuing the old agent's
     //      topic would be wrong even when it still exists;
-    //   3. the topic is stale (no activity for 4+ hours).
+    //   3. the topic is stale (no activity for 4+ hours) — consult topic
+    //      continuation before blindly opening a new topic.
     // Wrapped in try/catch so transient DB errors fall through to the
     // existing topicId rather than rejecting before the guarded section.
     try {
@@ -496,7 +528,7 @@ export class AgentBridgeService {
           topicId,
         );
         await thread.setState({ ...threadState, topicId: undefined });
-        return this.handleMention(thread, message, opts);
+        return this.handleMention(thread, message, { ...opts, forceNewTopic: true });
       }
       if (existingTopic.agentId && existingTopic.agentId !== agentId) {
         log(
@@ -506,21 +538,54 @@ export class AgentBridgeService {
           agentId,
         );
         await thread.setState({ ...threadState, topicId: undefined });
-        return this.handleMention(thread, message, opts);
+        return this.handleMention(thread, message, { ...opts, forceNewTopic: true });
       }
       // A platform thread that is itself a bounded conversation (e.g. a
       // Discord guild thread) keeps its topic regardless of idle time — a
       // reply hours later is still the same conversation.
+      let activeTopic = existingTopic;
       const expiresWhenIdle = opts.client?.shouldExpireIdleTopic?.(thread.id) ?? true;
       const elapsed = Date.now() - new Date(existingTopic.updatedAt).getTime();
       if (expiresWhenIdle && elapsed > TOPIC_STALE_THRESHOLD) {
         log(
-          'handleSubscribedMessage: topic=%s is stale (%.1fh since last activity), creating new topic',
+          'handleSubscribedMessage: topic=%s is stale (%.1fh since last activity), checking continuation',
           topicId,
           elapsed / (60 * 60 * 1000),
         );
-        await thread.setState({ ...threadState, topicId: undefined });
-        return this.handleMention(thread, message, opts);
+        const continuation = await resolveTopicContinuation({
+          agentId,
+          cachedTopic: existingTopic,
+          client: opts.client,
+          db: this.db,
+          message,
+          platformThreadId: botContext?.platformThreadId,
+          thread,
+          userId: this.userId,
+          workspaceId: this.workspaceId,
+        });
+        if (continuation.action === 'continue') {
+          const resolvedTopicId = continuation.topicId;
+          log(
+            'handleSubscribedMessage: continuing stale topic=%s via stage=%s (confidence=%.2f)',
+            resolvedTopicId,
+            continuation.stage,
+            continuation.confidence,
+          );
+          if (resolvedTopicId !== topicId) {
+            await thread.setState({ ...threadState, topicId: resolvedTopicId });
+            const refreshedTopic = await topicModel.findById(resolvedTopicId);
+            if (refreshedTopic) activeTopic = refreshedTopic;
+          }
+          topicId = resolvedTopicId;
+        } else {
+          log(
+            'handleSubscribedMessage: stale topic=%s did not continue (%s), creating new topic',
+            topicId,
+            continuation.reason,
+          );
+          await thread.setState({ ...threadState, topicId: undefined });
+          return this.handleMention(thread, message, { ...opts, forceNewTopic: true });
+        }
       }
 
       // In queue mode the previous run may still be executing on the job
@@ -529,7 +594,7 @@ export class AgentBridgeService {
       // reservation race and surface as "Agent Execution Failed" — the
       // WeChat "one image + one sentence" case. Park the message instead;
       // the completion callback replays it once the topic is idle.
-      const runningOperation = existingTopic.metadata?.runningOperation;
+      const runningOperation = activeTopic.metadata?.runningOperation;
       if (
         runningOperation &&
         isQueueAgentRuntimeEnabled() &&
@@ -625,7 +690,7 @@ export class AgentBridgeService {
           );
           AgentBridgeService.activeThreads.delete(thread.id);
           await thread.setState({ ...threadState, topicId: undefined });
-          return this.handleMention(thread, message, opts);
+          return this.handleMention(thread, message, { ...opts, forceNewTopic: true });
         }
 
         // The pre-flight liveness check above and the reservation are not

@@ -93,6 +93,73 @@ export class MessageConversationQueries extends MessageScope {
   };
 
   /**
+   * Most recent `user` and `assistant` messages across the given topics,
+   * returned in chronological (oldest-first) order. Used as fallback routing
+   * context when bot topic continuation cannot decide from titles alone.
+   */
+  queryRecentMessagesByTopics = async (
+    topicIds: string[],
+    opts?: { limit?: number },
+  ): Promise<
+    Array<{
+      content: string;
+      createdAt: Date;
+      id: string;
+      role: 'assistant' | 'user';
+      topicId: string;
+    }>
+  > => {
+    if (topicIds.length === 0) return [];
+
+    const limit = Math.max(1, opts?.limit ?? 10);
+
+    const rows = await this.db
+      .select({
+        content: messages.content,
+        createdAt: messages.createdAt,
+        id: messages.id,
+        role: messages.role,
+        topicId: messages.topicId,
+      })
+      .from(messages)
+      .where(
+        and(
+          this.ownership(),
+          inArray(messages.topicId, topicIds),
+          inArray(messages.role, ['user', 'assistant']),
+          isNotNull(messages.content),
+          ne(messages.content, ''),
+          notShareVisitorMessage(),
+        ),
+      )
+      .orderBy(desc(messages.createdAt), desc(messages.id))
+      .limit(limit);
+
+    const result: Array<{
+      content: string;
+      createdAt: Date;
+      id: string;
+      role: 'assistant' | 'user';
+      topicId: string;
+    }> = [];
+
+    for (let i = rows.length - 1; i >= 0; i--) {
+      const row = rows[i];
+      const content = nonNull(row.content, 'messages.content').trim();
+      if (!content) continue;
+      result.push({
+        content,
+        createdAt: row.createdAt,
+        id: row.id,
+        role: row.role as 'assistant' | 'user',
+        topicId: nonNull(row.topicId, 'messages.topic_id'),
+      });
+    }
+
+    return result;
+  };
+
+  /**
    * Query messages by params (high-level API)
    *
    * This is the main query method that handles common query patterns.

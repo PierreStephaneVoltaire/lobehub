@@ -13,6 +13,7 @@ export const TRACING_SCENARIOS = {
   AgentWelcome: 'agent_welcome',
   BotReplyOpener: 'bot_reply_opener',
   BotRetro: 'bot_retro',
+  BotTopicContinuation: 'bot_topic_continuation',
   BotWakeClassifier: 'bot_wake_classifier',
   BotWakeDecision: 'bot_wake_decision',
   BotWakeDuty: 'bot_wake_duty',
