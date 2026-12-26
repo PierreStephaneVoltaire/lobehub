@@ -54,6 +54,7 @@ export class MessageModel {
   queryWithWhere: MessagePageQueries['queryWithWhere'];
 
   queryLastUserMessageByTopics: MessageConversationQueries['queryLastUserMessageByTopics'];
+  queryRecentMessagesByTopics: MessageConversationQueries['queryRecentMessagesByTopics'];
   query: MessageConversationQueries['query'];
   queryForVisitor: MessageConversationQueries['queryForVisitor'];
   queryTopicTranscript: MessageConversationQueries['queryTopicTranscript'];
@@ -180,6 +181,7 @@ export class MessageModel {
     this.queryCompressedGroupMembers = byIds.queryCompressedGroupMembers;
     this.queryWithWhere = page.queryWithWhere;
     this.queryLastUserMessageByTopics = conversation.queryLastUserMessageByTopics;
+    this.queryRecentMessagesByTopics = conversation.queryRecentMessagesByTopics;
     this.query = conversation.query;
     this.queryForVisitor = conversation.queryForVisitor;
     this.queryTopicTranscript = conversation.queryTopicTranscript;

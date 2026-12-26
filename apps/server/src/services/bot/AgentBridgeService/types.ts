@@ -41,6 +41,11 @@ export interface BridgeHandlerOpts {
    */
   followup?: BotPlatformContext['followup'];
   /**
+   * Skip topic continuation lookup and force opening a fresh topic (e.g. after
+   * a missing/mismatched cached topic reset or an explicit `/new` flow).
+   */
+  forceNewTopic?: boolean;
+  /**
    * The bot woke only because its name is in the text (a `followup` wake): people often talk about
    * it rather than to it, and the agent is told so. See `formatBotPlatformContext`.
    */

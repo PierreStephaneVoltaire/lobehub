@@ -3,6 +3,7 @@ export * from './agentSignal/analyzeIntent';
 export * from './answerWithContext';
 export * from './botReplyOpener';
 export * from './botRetro';
+export * from './botTopicContinuation';
 export * from './botWakeClassifier';
 export * from './builderSuggestion';
 export * from './compressContext';
