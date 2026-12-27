@@ -25,6 +25,7 @@ import {
   recoverLastAssistantContent,
   resolveErrorMessageId,
 } from './assistantMessage';
+import { relayNotifyCompletionToBotChannel } from './botRelay';
 import { registerFileWorks } from './fileWorks';
 import {
   CriticalAgentInterventionPersistenceError,
@@ -32,8 +33,8 @@ import {
 } from './intervention';
 import { buildLifecycleEvent, extractErrorMessage } from './lifecycleEvent';
 import { extractOutboundAttachments, extractTextFromMessageContent } from './messageContent';
-import { notifyParentTopicOnCompletion } from './parentWakeup';
 import { scheduleOperationClassification } from './operationAnalysis';
+import { notifyParentTopicOnCompletion } from './parentWakeup';
 import { type CompletionTransition, persistCompletion, settleRunThread } from './persistence';
 import { recallUserOnCompletion } from './recall';
 import { type OperationStartParams, reportRunMeterEnd, toRunMeterStart } from './runMeter';
@@ -650,6 +651,26 @@ export class CompletionLifecycle {
           userId: runOrigin.userId || this.userId,
         };
         after(() => notifyParentTopicOnCompletion(deps, wakeupParams));
+      }
+
+      if (
+        settledTopicId &&
+        isSuccessLikeCompletionReason(reason) &&
+        completionAccepted.transition?.trigger === RequestTrigger.Notify &&
+        event.lastAssistantContent?.trim() &&
+        !runOrigin.lineage?.parentOperationId &&
+        runOrigin.lineage?.isSubAgent !== true &&
+        runOrigin.lineage?.orchestrationRole !== 'member' &&
+        !isAgentShareRun(state)
+      ) {
+        const deps = this.deps();
+        const relayParams = {
+          content: event.lastAssistantContent,
+          operationId,
+          topicId: settledTopicId,
+          userId: runOrigin.userId || this.userId,
+        };
+        after(() => relayNotifyCompletionToBotChannel(deps, relayParams));
       }
 
       // Delivery checker: on a successful completion, run the confirmed verify

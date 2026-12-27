@@ -60,6 +60,7 @@ export async function executeWithCallback(
     channelContext?: DiscordChannelContext;
     charLimit?: number;
     client?: PlatformClient;
+    deferFeedback?: boolean;
     displayToolCalls?: boolean;
     /** The message falls within the bot's duties; told to the agent with a `followup`. */
     duty?: { helpful?: boolean; matched?: string };
@@ -145,7 +146,7 @@ export async function executeWithCallback(
     trigger,
     wakeKind = 'mention',
   } = opts;
-  const deferFeedback = wakeKind === 'followup';
+  const deferFeedback = opts.deferFeedback ?? wakeKind === 'followup';
 
   // For platforms that can't read history at runtime, surface a compact
   // cross-session summary of this channel (recent topics, each with its last
@@ -305,7 +306,7 @@ export async function executeWithCallback(
     : undefined;
 
   // Tell the agent it may stay silent; see `formatBotPlatformContext`.
-  if (deferFeedback && botPlatformContext) {
+  if (wakeKind === 'followup' && botPlatformContext) {
     botPlatformContext.wakeKind = wakeKind;
     if (opts.duty) botPlatformContext.duty = opts.duty;
     if (opts.followup) botPlatformContext.followup = opts.followup;

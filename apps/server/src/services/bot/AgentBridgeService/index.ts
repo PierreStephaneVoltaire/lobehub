@@ -2,9 +2,11 @@ import type { ChatTopicBotContext } from '@lobechat/types';
 import { RequestTrigger } from '@lobechat/types';
 import type { Message, Thread } from 'chat';
 import debug from 'debug';
+import { eq } from 'drizzle-orm';
 
 import { TopicModel } from '@/database/models/topic';
 import { UserModel } from '@/database/models/user';
+import { agents } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { createAbortError } from '@/server/services/agentRuntime/abort';
 import { AiAgentService } from '@/server/services/aiAgent';
@@ -356,7 +358,7 @@ export class AgentBridgeService {
     // A wake the bot started itself (catch-all initiation) may end in silence, so nothing the user
     // can see is shown until the agent starts acting — the same as `handleSubscribedMessage`.
     const wakeKind = opts.wakeKind ?? 'mention';
-    const deferFeedback = wakeKind === 'followup';
+    const deferFeedback = wakeKind === 'followup' && !(await this.isHeteroAgent(agentId));
 
     try {
       // Immediate feedback: mark as received + show typing. Both are
@@ -423,6 +425,7 @@ export class AgentBridgeService {
           channelContext,
           charLimit,
           client,
+          deferFeedback,
           displayToolCalls,
           duty: opts.duty,
           followup: opts.followup,
@@ -627,7 +630,7 @@ export class AgentBridgeService {
     // A follow-up wake may end in silence, so nothing the user can see (👀, typing, progress
     // message) is shown until the agent starts acting — see `deferredFeedback` in `./execute`.
     const wakeKind = opts.wakeKind ?? 'mention';
-    const deferFeedback = wakeKind === 'followup';
+    const deferFeedback = wakeKind === 'followup' && !(await this.isHeteroAgent(agentId));
 
     try {
       if (!deferFeedback) {
@@ -656,6 +659,7 @@ export class AgentBridgeService {
           channelContext,
           charLimit,
           client: opts.client,
+          deferFeedback,
           displayToolCalls,
           reactionMode,
           duty: opts.duty,
@@ -775,6 +779,22 @@ export class AgentBridgeService {
   /**
    * Lazily load and cache user timezone from settings.
    */
+  private async isHeteroAgent(agentId: string): Promise<boolean> {
+    try {
+      const [row] = await this.db
+        .select({ agencyConfig: agents.agencyConfig })
+        .from(agents)
+        .where(eq(agents.id, agentId))
+        .limit(1);
+      return Boolean(
+        (row?.agencyConfig as { heterogeneousProvider?: { type?: string } } | null)
+          ?.heterogeneousProvider?.type,
+      );
+    } catch {
+      return false;
+    }
+  }
+
   private async loadTimezone(): Promise<string | undefined> {
     if (this.timezoneLoaded) return this.timezone;
 
