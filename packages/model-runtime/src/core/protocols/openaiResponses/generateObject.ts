@@ -25,6 +25,72 @@ import { convertChatCompletionToolToResponseTool } from './tools';
 type Runtime = OpenAICompatibleRuntimeContext;
 type Factory = OpenAICompatibleFactoryOptions;
 
+type ResponsesCreateResult =
+  OpenAI.Responses.Response | AsyncIterable<OpenAI.Responses.ResponseStreamEvent>;
+
+const isAsyncIterable = (value: unknown): value is AsyncIterable<any> =>
+  typeof value === 'object' && value !== null && Symbol.asyncIterator in value;
+
+const extractOutputText = (response: Partial<OpenAI.Responses.Response>): string => {
+  if (typeof response.output_text === 'string' && response.output_text.length > 0) {
+    return response.output_text;
+  }
+  const parts: string[] = [];
+  for (const item of response.output ?? []) {
+    if (item.type === 'message' && Array.isArray(item.content)) {
+      for (const content of item.content) {
+        if (content.type === 'output_text' && typeof content.text === 'string') {
+          parts.push(content.text);
+        }
+      }
+    }
+  }
+  return parts.join('');
+};
+
+const resolveResponsesResult = async (
+  res: ResponsesCreateResult,
+): Promise<Pick<OpenAI.Responses.Response, 'output' | 'output_text' | 'usage'>> => {
+  if (!isAsyncIterable(res)) {
+    return {
+      output: res.output ?? [],
+      output_text: extractOutputText(res),
+      usage: res.usage,
+    };
+  }
+
+  let completed: Partial<OpenAI.Responses.Response> | undefined;
+  let deltaText = '';
+  const streamedOutput: OpenAI.Responses.ResponseOutputItem[] = [];
+
+  for await (const event of res) {
+    if (!event || typeof event !== 'object') continue;
+    if (event.type === 'response.output_text.delta' && typeof event.delta === 'string') {
+      deltaText += event.delta;
+    } else if (event.type === 'response.output_item.done' && event.item) {
+      streamedOutput.push(event.item);
+    } else if (event.type === 'response.completed' && event.response) {
+      completed = event.response;
+    } else if (event.type === 'response.failed') {
+      const msg = (event.response as any)?.error?.message || 'Responses stream failed';
+      throw new Error(msg);
+    } else if (event.type === 'error') {
+      const msg =
+        (event as any).message || (event as any).error?.message || 'Responses stream error';
+      throw new Error(msg);
+    }
+  }
+
+  const output = completed?.output?.length ? completed.output : streamedOutput;
+  const output_text = completed ? extractOutputText(completed) || deltaText : deltaText;
+
+  return {
+    output,
+    output_text,
+    usage: completed?.usage,
+  };
+};
+
 type GenerateObjectReasoningParams = Pick<GenerateObjectPayload, 'reasoning_effort' | 'thinking'>;
 export const getGenerateObjectResponsesReasoningParams = ({
   model,
@@ -79,15 +145,13 @@ export const generateObjectViaResponses = async (
     } as any,
     model,
   );
-  const res = await runtime.client!.responses.create(
-    preparedRequest.payload as OpenAI.Responses.ResponseCreateParamsNonStreaming,
-    {
-      headers: preparedRequest.headers
-        ? { ...options?.headers, ...preparedRequest.headers }
-        : options?.headers,
-      signal: options?.signal,
-    },
-  );
+  const rawRes = (await runtime.client!.responses.create(preparedRequest.payload as any, {
+    headers: preparedRequest.headers
+      ? { ...options?.headers, ...preparedRequest.headers }
+      : options?.headers,
+    signal: options?.signal,
+  })) as ResponsesCreateResult;
+  const res = await resolveResponsesResult(rawRes);
 
   if (res.usage) {
     await options?.onUsage?.(convertOpenAIResponseUsage(res.usage, usagePayload));
@@ -135,15 +199,13 @@ export const generateToolCallsViaResponses = async (
     } as any,
     payload.model,
   );
-  const res = await runtime.client.responses.create(
-    preparedRequest.payload as OpenAI.Responses.ResponseCreateParamsNonStreaming,
-    {
-      headers: preparedRequest.headers
-        ? { ...options?.headers, ...preparedRequest.headers }
-        : options?.headers,
-      signal: options?.signal,
-    },
-  );
+  const rawRes = (await runtime.client.responses.create(preparedRequest.payload as any, {
+    headers: preparedRequest.headers
+      ? { ...options?.headers, ...preparedRequest.headers }
+      : options?.headers,
+    signal: options?.signal,
+  })) as ResponsesCreateResult;
+  const res = await resolveResponsesResult(rawRes);
 
   if (res.usage) {
     await options?.onUsage?.(convertOpenAIResponseUsage(res.usage, usagePayload));
