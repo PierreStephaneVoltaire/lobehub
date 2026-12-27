@@ -27,6 +27,7 @@ import { uploadDeviceImageRead } from './deviceImageRead';
 import { buildNoActiveDeviceResult, REMOTE_DEVICE_TOOL_IDENTIFIER } from './noActiveDevice';
 import { resolveContentWorkspaceId, resolveRunWorkspaceId } from './resolveWorkspaceScope';
 import { type ServerRuntimeRegistration } from './types';
+import { buildUnboundedSearchResult, detectUnboundedSearch } from './unboundedSearch';
 import { withoutDeviceReplay } from './withoutDeviceReplay';
 
 /**
@@ -115,6 +116,19 @@ export const localSystemRuntime: ServerRuntimeRegistration = {
         ) {
           return runWithDeviceCredential(context, args);
         }
+        // A home- or system-wide search holds the run for minutes and the
+        // approval blacklist does not stop it in an auto-run session, so it
+        // is answered here, before it reaches the device.
+        if (api.name === LocalSystemApiName.runCommand && typeof args?.command === 'string') {
+          const search = detectUnboundedSearch(args.command, {
+            workingDirectory: context.workingDirectory,
+          });
+          if (search) {
+            return buildUnboundedSearchResult(search, {
+              workingDirectory: context.workingDirectory,
+            });
+          }
+        }
         // Inject the device-bound cwd/scope when the model didn't supply one
         // or explicitly passed `.` (a relative reference that resolves to
         // process.cwd() on the device side — the LobeHub install directory on
@@ -171,7 +185,11 @@ export const localSystemRuntime: ServerRuntimeRegistration = {
           };
           const contentWorkspaceId = await getContentWorkspaceId();
           const lhEnv = buildDeviceLhEnv({
+            agentId: context.agentId,
+            deviceId: context.activeDeviceId,
+            model: context.model,
             operationId: context.operationId,
+            provider: context.provider,
             // Inside a run `lh` uses only the run's own sign-in, never the device's login.
             runToken: await signDeviceRunToken({
               deviceId: context.activeDeviceId,
@@ -180,6 +198,7 @@ export const localSystemRuntime: ServerRuntimeRegistration = {
               userId: context.userId,
               workspaceId: contentWorkspaceId,
             }),
+            topicId: context.topicId,
             workspaceId: contentWorkspaceId,
           });
           if (lhEnv) finalArgs = { ...finalArgs, env: { ...lhEnv, ...finalArgs.env } };

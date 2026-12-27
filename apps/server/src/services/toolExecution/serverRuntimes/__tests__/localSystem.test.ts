@@ -288,11 +288,36 @@ describe('localSystemRuntime', () => {
       });
     };
 
+    it('refuses a home-wide search before it reaches the device', async () => {
+      const proxy = buildProxy(undefined);
+      const result = await proxy[LocalSystemApiName.runCommand]({
+        command: 'find ~ -maxdepth 6 -name ".vercel" -type d',
+        timeout: 120_000,
+      });
+
+      expect(mockExecuteToolCall).not.toHaveBeenCalled();
+      expect(result).toMatchObject({ error: { code: 'UNBOUNDED_SEARCH' }, success: false });
+      expect(result.content).toContain('ask the user which directory to use');
+    });
+
+    it('lets a search scoped to the bound directory through', async () => {
+      const proxy = buildProxy('/Users/me/repo');
+      await proxy[LocalSystemApiName.runCommand]({
+        command: 'grep -rn --exclude-dir={node_modules,.git} "vercel env" .',
+      });
+
+      expect(mockExecuteToolCall).toHaveBeenCalledTimes(1);
+    });
+
     it('injects cwd into runCommand when the model omits it', async () => {
       const proxy = buildProxy('/Users/me/repo');
       await proxy[LocalSystemApiName.runCommand]({ command: 'git status' });
 
-      expect(parseArgs()).toEqual({ command: 'git status', cwd: '/Users/me/repo' });
+      expect(parseArgs()).toEqual({
+        command: 'git status',
+        cwd: '/Users/me/repo',
+        env: { LOBEHUB_DEVICE_ID: 'device-1' },
+      });
     });
 
     it('forwards the sandbox decision to runCommand', async () => {
@@ -303,6 +328,7 @@ describe('localSystemRuntime', () => {
       expect(parseArgs()).toEqual({
         command: 'git status',
         cwd: '/Users/me/repo',
+        env: { LOBEHUB_DEVICE_ID: 'device-1' },
         sandbox: true,
         sandboxNetwork: false,
       });
@@ -450,7 +476,11 @@ describe('localSystemRuntime', () => {
       const proxy = buildProxy('/Users/me/repo');
       await proxy[LocalSystemApiName.runCommand]({ command: 'ls', cwd: '/explicit' });
 
-      expect(parseArgs()).toEqual({ command: 'ls', cwd: '/Users/me/repo' });
+      expect(parseArgs()).toEqual({
+        command: 'ls',
+        cwd: '/Users/me/repo',
+        env: { LOBEHUB_DEVICE_ID: 'device-1' },
+      });
     });
 
     it('drops an off-contract cwd on file ops when a working directory is bound', async () => {
@@ -509,11 +539,11 @@ describe('localSystemRuntime', () => {
       expect(parseArgs()).toEqual({ shell_id: 'cmd-1' });
     });
 
-    it('leaves args untouched when no working directory is bound', async () => {
+    it('adds no cwd when no working directory is bound', async () => {
       const proxy = buildProxy(undefined);
       await proxy[LocalSystemApiName.runCommand]({ command: 'pwd' });
 
-      expect(parseArgs()).toEqual({ command: 'pwd' });
+      expect(parseArgs()).toEqual({ command: 'pwd', env: { LOBEHUB_DEVICE_ID: 'device-1' } });
     });
 
     // With nothing trusted to overwrite it with, an off-contract cwd is dropped
@@ -546,7 +576,48 @@ describe('localSystemRuntime', () => {
       const proxy = buildProxy({ workspaceId: 'ws-42' });
       await proxy[LocalSystemApiName.runCommand]({ command: 'lh agent edit agt_1 -t x' });
 
-      expect(parseArgs().env).toEqual({ LOBEHUB_WORKSPACE_ID: 'ws-42' });
+      expect(parseArgs().env).toEqual({
+        LOBEHUB_DEVICE_ID: 'device-1',
+        LOBEHUB_WORKSPACE_ID: 'ws-42',
+      });
+    });
+
+    // A tool the command starts (e.g. Artideck's `adeck`) records which
+    // conversation to wake later and which model drove it; it can only learn
+    // that from its environment.
+    it('tells every command which conversation, agent, device and model it runs for', async () => {
+      const proxy = buildProxy({
+        agentId: 'agt-1',
+        model: 'claude-sonnet-5-5',
+        operationId: 'op-1',
+        provider: 'anthropic',
+        topicId: 'tpc-1',
+      });
+      await proxy[LocalSystemApiName.runCommand]({ command: 'adeck start --artifact doc/x' });
+
+      expect(parseArgs().env).toEqual({
+        ...RUN_SIGN_IN,
+        LOBEHUB_AGENT_ID: 'agt-1',
+        LOBEHUB_DEVICE_ID: 'device-1',
+        LOBEHUB_MODEL: 'claude-sonnet-5-5',
+        LOBEHUB_OPERATION_ID: 'op-1',
+        LOBEHUB_PROVIDER: 'anthropic',
+        LOBEHUB_TOPIC_ID: 'tpc-1',
+      });
+    });
+
+    it('lets a model-supplied env override the run identity', async () => {
+      const proxy = buildProxy({ model: 'claude-sonnet-5-5', topicId: 'tpc-1' });
+      await proxy[LocalSystemApiName.runCommand]({
+        command: 'adeck start --artifact doc/x',
+        env: { LOBEHUB_MODEL: 'model-explicit' },
+      });
+
+      expect(parseArgs().env).toEqual({
+        LOBEHUB_DEVICE_ID: 'device-1',
+        LOBEHUB_MODEL: 'model-explicit',
+        LOBEHUB_TOPIC_ID: 'tpc-1',
+      });
     });
 
     it('sends no sign-in without a run to bind it to', async () => {
@@ -566,7 +637,7 @@ describe('localSystemRuntime', () => {
       await proxy[LocalSystemApiName.runCommand]({ command: 'lh gen text hi' });
 
       expect(mockSignHeteroOperationJWT).toHaveBeenCalledWith({
-        capabilities: ['caller:act'],
+        capabilities: ['caller:act', 'work:write'],
         deviceId: 'device-1',
         expiresIn: '1h',
         operationId: 'op-1',
@@ -594,6 +665,7 @@ describe('localSystemRuntime', () => {
 
       expect(mockExecuteToolCall).toHaveBeenCalledTimes(1);
       expect(parseArgs().env).toEqual({
+        LOBEHUB_DEVICE_ID: 'device-1',
         LOBEHUB_OPERATION_ID: 'op-1',
       });
     });
@@ -605,7 +677,7 @@ describe('localSystemRuntime', () => {
       // Gateway addressing drops the workspace (no `workspace:<id>` connection
       // for this device) — the CONTENT scope must not follow it down.
       expect(mockExecuteToolCall.mock.calls[0][0].workspaceId).toBeUndefined();
-      expect(parseArgs().env).toEqual({ LOBEHUB_WORKSPACE_ID: 'ws-42' });
+      expect(parseArgs().env).toMatchObject({ LOBEHUB_WORKSPACE_ID: 'ws-42' });
     });
 
     // Regression: injection used to be gated on detecting `lh` in command
@@ -622,14 +694,14 @@ describe('localSystemRuntime', () => {
       const proxy = buildProxy({ workspaceId: 'ws-42' });
       await proxy[LocalSystemApiName.runCommand]({ command });
 
-      expect(parseArgs().env).toEqual({ LOBEHUB_WORKSPACE_ID: 'ws-42' });
+      expect(parseArgs().env).toMatchObject({ LOBEHUB_WORKSPACE_ID: 'ws-42' });
     });
 
-    it('does not inject in a personal run', async () => {
+    it('does not inject a workspace scope in a personal run', async () => {
       const proxy = buildProxy({});
       await proxy[LocalSystemApiName.runCommand]({ command: 'lh agent list' });
 
-      expect(parseArgs()).toEqual({ command: 'lh agent list' });
+      expect(parseArgs().env).not.toHaveProperty('LOBEHUB_WORKSPACE_ID');
     });
 
     // Regression: only the workspace scope travelled, so `lh goal plan` on the
@@ -643,6 +715,7 @@ describe('localSystemRuntime', () => {
 
       expect(parseArgs().env).toEqual({
         ...RUN_SIGN_IN,
+        LOBEHUB_DEVICE_ID: 'device-1',
         LOBEHUB_OPERATION_ID: 'op-1',
       });
     });
@@ -653,6 +726,7 @@ describe('localSystemRuntime', () => {
 
       expect(parseArgs().env).toEqual({
         ...RUN_SIGN_IN,
+        LOBEHUB_DEVICE_ID: 'device-1',
         LOBEHUB_OPERATION_ID: 'op-1',
         LOBEHUB_WORKSPACE_ID: 'ws-42',
       });
@@ -665,7 +739,7 @@ describe('localSystemRuntime', () => {
         env: { LOBEHUB_WORKSPACE_ID: 'ws-explicit' },
       });
 
-      expect(parseArgs().env).toEqual({ LOBEHUB_WORKSPACE_ID: 'ws-explicit' });
+      expect(parseArgs().env).toMatchObject({ LOBEHUB_WORKSPACE_ID: 'ws-explicit' });
     });
   });
 });

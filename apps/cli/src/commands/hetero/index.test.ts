@@ -1588,7 +1588,7 @@ describe('hetero exec command', () => {
     expect(mockHeteroFinishMutate).toHaveBeenCalledTimes(1);
     expect(mockHeteroFinishMutate.mock.calls[0][0]).toMatchObject({
       agentType: 'claude-code',
-      error: { message: 'image fetch failed: 404', type: 'AgentRuntimeError' },
+      error: { message: 'image fetch failed: 404', type: 'HeteroAgentRuntimeError' },
       operationId: 'op-server',
       result: 'error',
       topicId: 'topic-1',
@@ -1622,7 +1622,7 @@ describe('hetero exec command', () => {
     expect(mockHeteroFinishMutate.mock.calls[0][0]).toMatchObject({
       error: {
         body: { code: 'working_directory_not_found' },
-        type: 'AgentRuntimeError',
+        type: 'HeteroAgentRuntimeError',
       },
       result: 'error',
     });
@@ -1693,7 +1693,7 @@ describe('hetero exec command', () => {
         // Classified errors are normalized to AgentRuntimeError — the
         // transport-internal `stream_error` label must not leak into the
         // persisted error type.
-        type: 'AgentRuntimeError',
+        type: 'HeteroAgentRuntimeError',
       },
       operationId: 'op-server',
       result: 'error',
@@ -1732,7 +1732,7 @@ describe('hetero exec command', () => {
     expect(mockHeteroFinishMutate.mock.calls[0][0]).toMatchObject({
       error: {
         body: { agentType: 'claude-code', code: 'auth_required' },
-        type: 'AgentRuntimeError',
+        type: 'HeteroAgentRuntimeError',
       },
       operationId: 'op-server',
       result: 'error',
@@ -2492,7 +2492,7 @@ describe('hetero exec command', () => {
     expect(mockHeteroFinishMutate.mock.calls[0][0]).toMatchObject({
       error: {
         message: 'API Error: Server is temporarily limiting requests · Rate limited',
-        type: 'AgentRuntimeError',
+        type: 'HeteroAgentRuntimeError',
       },
       result: 'error',
     });
@@ -2552,7 +2552,7 @@ describe('hetero exec command', () => {
           message: overloadedMessage,
         },
         message: overloadedMessage,
-        type: 'AgentRuntimeError',
+        type: 'HeteroAgentRuntimeError',
       },
       result: 'error',
     });

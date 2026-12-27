@@ -211,7 +211,7 @@ export interface SpawnAgentHandle {
     request: ClaudeCodeControlRequest,
   ) => ClaudeCodeControlRequestHandle | undefined;
   /**
-   * (Claude Code `liveInput`, native Codex, Antigravity) Deliver a user message
+   * (Claude Code `liveInput`, native Codex, Antigravity, Devin) Deliver a user message
    * into the running session; Claude Code reads it at its next tool boundary,
    * or starts a turn for it when idle; Codex adds it to the active turn
    * (`turn/steer`); Antigravity takes it into the running turn (another ACP
@@ -237,6 +237,8 @@ export interface SpawnAgentHandle {
    * collect for error reporting. The pipeline does not consume stderr.
    */
   stderr: NodeJS.ReadableStream;
+  /** Wait for a runtime that negotiates live input during session startup. */
+  steerCapabilities?: Promise<false | { acceptsImages: boolean }>;
   /** The live session accepts uploaded images with their follow-up message. */
   supportsSteerImageAttachments?: true;
 }
@@ -478,6 +480,7 @@ const spawnCliAgent = async (
               : []),
           ]
         : undefined,
+    cwd,
     extraArgs: options.extraArgs ?? [],
     includePartialMessages: options.includePartialMessages ?? false,
     inputArgs: inputPlan.args,
