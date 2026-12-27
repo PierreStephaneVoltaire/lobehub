@@ -8,6 +8,7 @@ import {
 import { isSyncedMcpToolVisibleTo } from '@lobechat/const/mcpApp';
 import type { LobeToolManifest } from '@lobechat/context-engine';
 import {
+  type ChatTopicBotContext,
   getOptedInPluginIds,
   type HeteroHandTarget,
   isHeteroHandToolsMode,
@@ -23,11 +24,12 @@ import { ConnectorToolModel } from '@/database/models/connectorTool';
 import { FileModel } from '@/database/models/file';
 import { PluginModel } from '@/database/models/plugin';
 import { UserModel } from '@/database/models/user';
-import { agentOperations, ConnectorToolPermission } from '@/database/schemas';
+import { agentOperations, ConnectorToolPermission, topics } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import { withRequestConnectorCallers } from '@/server/routers/lambda/_helpers/connectorCallContext';
 import { resolveHeteroTopicWorkspace } from '@/server/routers/lambda/aiAgent/guards';
+import { resolveDeviceAccessPolicy } from '@/server/services/aiAgent/deviceAccessPolicy';
 import { resolveRunSettings } from '@/server/services/aiAgent/pipeline/runSettings';
 import { createRunFacts } from '@/server/services/aiAgent/runFacts';
 import { ComposioService } from '@/server/services/composio';
@@ -164,6 +166,7 @@ export interface HeteroToolRun {
    * runs attribute it (`resolveRunRootAgentId`). Absent when the root cannot be established.
    */
   billingAgentId?: string;
+  botContext?: ChatTopicBotContext;
   groupId?: string;
   /** Authoritative Brain-Hand execution target from `agent_operations.metadata.heteroHand`. */
   hand?: HeteroHandTarget;
@@ -307,13 +310,25 @@ export class HeteroToolBridge {
       throw new HeteroToolBridgeError('Operation not found', 'NOT_FOUND');
     if (operation.status !== 'running')
       throw new HeteroToolBridgeError('Operation has already ended', 'FORBIDDEN');
-    // An IM message may come from someone other than the bot's owner. Native tools check that
-    // sender (`botContext`); the operation row does not record it, so nothing runs here.
-    if (operation.trigger === RequestTrigger.Bot)
-      throw new HeteroToolBridgeError(
-        'LobeHub tools are not available in bot conversations yet',
-        'FORBIDDEN',
-      );
+    let botContext: ChatTopicBotContext | undefined;
+    if (operation.trigger === RequestTrigger.Bot) {
+      if (!operation.topicId)
+        throw new HeteroToolBridgeError(
+          'LobeHub tools are not available in bot conversations yet',
+          'FORBIDDEN',
+        );
+      const [topic] = await db
+        .select({ metadata: topics.metadata })
+        .from(topics)
+        .where(eq(topics.id, operation.topicId))
+        .limit(1);
+      botContext = topic?.metadata?.bot as ChatTopicBotContext | undefined;
+      if (!botContext || !resolveDeviceAccessPolicy({ botContext }).canUseDevice)
+        throw new HeteroToolBridgeError(
+          'LobeHub tools are not available in bot conversations yet',
+          'FORBIDDEN',
+        );
+    }
     // An eval attempt may only touch its own isolated memory and frozen connectors, which a
     // bridged call cannot reach; it must not fall back to the user's real ones.
     if (operation.trigger === RequestTrigger.Eval)
@@ -331,6 +346,7 @@ export class HeteroToolBridge {
             userId: params.userId,
           })
         : operation.agentId,
+      ...(botContext && { botContext }),
       groupId: operation.groupId ?? undefined,
       hand: parseHeteroHandTarget(operation.metadata),
       messageId: operation.appContext?.sourceMessageId,
@@ -525,6 +541,7 @@ export class HeteroToolBridge {
         // Unresolvable reads as `null`, as native dispatch passes it.
         agentVisibility,
         billingAgentId: this.run.billingAgentId,
+        ...(this.run.botContext && { botContext: this.run.botContext }),
         groupId: this.run.groupId,
         memoryToolPermission: chatConfig?.memory?.toolPermission,
         messageId: this.run.messageId,

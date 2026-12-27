@@ -433,6 +433,28 @@ describe('HeteroToolBridge', () => {
       expect(mocks.executeTool).not.toHaveBeenCalled();
     },
   );
+
+  it('forwards botContext to ToolExecutionService for authorized bot runs', async () => {
+    const ownerBotContext = {
+      applicationId: 'app_1',
+      isOwner: true,
+      platform: 'discord',
+      platformThreadId: 'discord:g1:c1',
+      senderExternalUserId: 'owner_1',
+    };
+    const botBridge = new HeteroToolBridge({} as any, { ...run, botContext: ownerBotContext });
+
+    await botBridge.exec({
+      api: 'search',
+      arguments: { q: 'x' },
+      identifier: 'builtin-knowledge-base',
+    });
+
+    expect(mocks.executeTool).toHaveBeenCalledWith(
+      expect.objectContaining({ identifier: 'builtin-knowledge-base' }),
+      expect.objectContaining({ botContext: ownerBotContext }),
+    );
+  });
 });
 
 describe('HeteroToolBridge.resolveRun', () => {
@@ -548,11 +570,53 @@ describe('HeteroToolBridge.resolveRun', () => {
     ).rejects.toThrow('eval runs');
   });
 
-  it('refuses a bot run, whose sender may not be the owner', async () => {
+  it('refuses a bot run when topic botContext is missing or unauthorized, and allows authorized bot runs', async () => {
     const params = { operationId: 'op_1', userId: 'u_1' };
+    const botOp = { ...operation, trigger: 'bot' };
+
+    await expect(HeteroToolBridge.resolveRun(dbWithRows([botOp], []), params)).rejects.toThrow(
+      'bot conversations',
+    );
+
     await expect(
-      HeteroToolBridge.resolveRun(dbWith([{ ...operation, trigger: 'bot' }]), params),
+      HeteroToolBridge.resolveRun(
+        dbWithRows(
+          [botOp],
+          [
+            {
+              metadata: {
+                bot: {
+                  applicationId: 'app_1',
+                  isOwner: false,
+                  platform: 'discord',
+                  platformThreadId: 'discord:g1:c1',
+                  senderExternalUserId: 'stranger',
+                },
+              },
+            },
+          ],
+        ),
+        params,
+      ),
     ).rejects.toThrow('bot conversations');
+
+    const ownerBotContext = {
+      applicationId: 'app_1',
+      isOwner: true,
+      platform: 'discord',
+      platformThreadId: 'discord:g1:c1',
+      senderExternalUserId: 'owner_1',
+    };
+    await expect(
+      HeteroToolBridge.resolveRun(
+        dbWithRows([botOp], [{ metadata: { bot: ownerBotContext } }]),
+        params,
+      ),
+    ).resolves.toMatchObject({
+      agentId: 'agt_1',
+      botContext: ownerBotContext,
+    });
+
     await expect(HeteroToolBridge.resolveRun(dbWith([operation]), params)).resolves.toMatchObject({
       agentId: 'agt_1',
     });
