@@ -379,4 +379,132 @@ describe('LobeChatGPTAI', () => {
       expect(request.reasoning).toMatchObject({ effort: 'high', mode: 'pro' });
     },
   );
+
+  it('routes generateObject to streaming Responses API with store=false for all models', async () => {
+    const stream = (async function* () {
+      yield { delta: '{"action":', type: 'response.output_text.delta' };
+      yield { delta: '"accept"}', type: 'response.output_text.delta' };
+      yield {
+        response: {
+          output: [
+            {
+              content: [{ text: '{"action":"accept"}', type: 'output_text' }],
+              role: 'assistant',
+              type: 'message',
+            },
+          ],
+          usage: { input_tokens: 10, output_tokens: 4, total_tokens: 14 },
+        },
+        type: 'response.completed',
+      };
+    })();
+    (instance['client'].responses.create as Mock).mockResolvedValue(stream);
+    const onUsage = vi.fn();
+
+    const result = await instance.generateObject(
+      {
+        messages: [{ content: 'Review this delivery', role: 'user' }],
+        model: 'gpt-6-luna',
+        schema: {
+          name: 'review_prediction',
+          schema: {
+            properties: { action: { type: 'string' } },
+            required: ['action'],
+            type: 'object',
+          },
+        },
+      },
+      { onUsage, user: 'user-id' },
+    );
+
+    const [request] = (instance['client'].responses.create as Mock).mock.calls[0];
+
+    expect(result).toEqual({ action: 'accept' });
+    expect(request).toMatchObject({
+      model: 'gpt-6-luna',
+      store: false,
+      stream: true,
+    });
+    expect(request.safety_identifier).toBeUndefined();
+    expect(instance['client'].chat.completions.create).not.toHaveBeenCalled();
+    expect(onUsage).toHaveBeenCalledTimes(1);
+  });
+
+  it('extracts function calls from streaming Responses API in generateObject', async () => {
+    const stream = (async function* () {
+      yield {
+        item: {
+          arguments: '{"city":"Toronto"}',
+          name: 'extract_location',
+          type: 'function_call',
+        },
+        type: 'response.output_item.done',
+      };
+      yield {
+        response: {
+          output: [
+            {
+              arguments: '{"city":"Toronto"}',
+              name: 'extract_location',
+              type: 'function_call',
+            },
+          ],
+        },
+        type: 'response.completed',
+      };
+    })();
+    (instance['client'].responses.create as Mock).mockResolvedValue(stream);
+
+    const result = await instance.generateObject(
+      {
+        messages: [{ content: 'Extract city', role: 'user' }],
+        model: 'gpt-6-luna',
+        tools: [
+          {
+            function: {
+              name: 'extract_location',
+              parameters: {
+                properties: { city: { type: 'string' } },
+                required: ['city'],
+                type: 'object',
+              },
+            },
+            type: 'function',
+          },
+        ],
+      },
+      { user: 'user-id' },
+    );
+
+    const [request] = (instance['client'].responses.create as Mock).mock.calls[0];
+
+    expect(result).toEqual([{ arguments: { city: 'Toronto' }, name: 'extract_location' }]);
+    expect(request).toMatchObject({ store: false, stream: true });
+    expect(instance['client'].chat.completions.create).not.toHaveBeenCalled();
+  });
+
+  it('propagates response.failed stream errors in generateObject', async () => {
+    const stream = (async function* () {
+      yield {
+        response: { error: { message: 'upstream rejection' } },
+        type: 'response.failed',
+      };
+    })();
+    (instance['client'].responses.create as Mock).mockResolvedValue(stream);
+
+    await expect(
+      instance.generateObject({
+        messages: [{ content: 'Review this delivery', role: 'user' }],
+        model: 'gpt-6-luna',
+        schema: {
+          name: 'review_prediction',
+          schema: {
+            properties: { action: { type: 'string' } },
+            required: ['action'],
+            type: 'object',
+          },
+        },
+      }),
+    ).rejects.toThrow('upstream rejection');
+  });
 });
