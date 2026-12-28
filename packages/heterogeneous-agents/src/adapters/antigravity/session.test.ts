@@ -85,6 +85,7 @@ type PromptHandler = (
  * and `session/cancel` ends the pending one with `cancelled`.
  */
 const createAgy = ({
+  agentCapabilitiesMeta,
   image = true,
   newError,
   loadError,
@@ -95,6 +96,7 @@ const createAgy = ({
   resumeError,
   steerAnswerInSameChunk,
 }: {
+  agentCapabilitiesMeta?: Record<string, unknown>;
   image?: boolean;
   loadError?: { code: number; message: string };
   newError?: { code: number; message: string };
@@ -153,6 +155,7 @@ const createAgy = ({
                 id: message.id,
                 result: {
                   agentCapabilities: {
+                    _meta: agentCapabilitiesMeta,
                     promptCapabilities: { image },
                     sessionCapabilities: { load: {}, resume: {} },
                   },
@@ -318,6 +321,223 @@ afterEach(() => {
 });
 
 describe('AntigravityAcpSession', () => {
+  const missingCardReplies = [
+    'Nothing changed because I was waiting for your approval to edit those 3 files and push a branch, and I forgot to attach the choice card. That delay is on me.\n\nCurrent live state:\n- No changes.\n\nPick how to proceed so I can dispatch `general-purpose-codex` immediately.',
+    'My mistake, I omitted the tool call. Pick an option on the card below.',
+  ];
+  const webRole =
+    '<lobehub_turn surface="web" />\n\nUse ask_question on web, plain text on Discord.';
+  const createBridge = () =>
+    new AskUserBridge('op-1', { identifier: 'antigravity', provider: 'antigravity' });
+
+  const waitForRecovery = async (events: AgentStreamEvent[]) => {
+    const event = await vi.waitFor(() => {
+      const request = events.find((e) => e.type === 'agent_intervention_request');
+      if (!request || request.type !== 'agent_intervention_request') throw new Error('No card');
+      return request;
+    });
+    const [form] = JSON.parse(event.data.arguments).questions;
+    expect(form.options).toEqual([
+      { id: ' clarify', label: 'Clarify the options' },
+      { id: ' stop', label: 'Stop here' },
+    ]);
+    return { question: form.question, toolCallId: event.data.toolCallId };
+  };
+
+  it.each(missingCardReplies)('recovers the missing native form for %s', async (reply) => {
+    const bridge = createBridge();
+    const toolCallId = 'native-question';
+    let attempts = 0;
+    const agy = createAgy({
+      onClientResponse: (_, finish) => {
+        agy.update({
+          name: 'ask_question',
+          sessionUpdate: 'tool_call_update',
+          status: 'completed',
+          toolCallId,
+        });
+        finish();
+      },
+      onPrompt: (prompt, { finish, request, update }) => {
+        if (++attempts === 1) {
+          for (const part of reply.match(/[\s\S]{1,7}/g)!) update(textChunk(part));
+          finish(prompt.id, { stopReason: 'end_turn', usage: { inputTokens: 40 } });
+          return;
+        }
+        update({ name: 'ask_question', sessionUpdate: 'tool_call', toolCallId });
+        request({
+          id: 'form',
+          method: 'elicitation/create',
+          params: {
+            mode: 'form',
+            requestedSchema: {
+              properties: {
+                q1: {
+                  oneOf: [
+                    { const: '1', title: 'EU' },
+                    { const: '2', title: 'US' },
+                  ],
+                  title: 'Region?',
+                  type: 'string',
+                },
+                q1_other: { type: 'string' },
+              },
+              type: 'object',
+            },
+            sessionId: SESSION_ID,
+            toolCallId,
+          },
+        });
+      },
+    });
+    const { events, session } = createSession(agy, {
+      askUserBridge: bridge,
+      resumeSessionId: SESSION_ID,
+      systemPrompt: webRole,
+    });
+    const run = session.run();
+    try {
+      const recovery = await waitForRecovery(events);
+      expect(attempts).toBe(1);
+      bridge.resolve(recovery.toolCallId, { result: { [recovery.question]: ' clarify' } });
+      await vi.waitFor(() =>
+        expect(events.filter((event) => event.type === 'agent_intervention_request')).toMatchObject(
+          [
+            { data: { toolCallId: recovery.toolCallId } },
+            { data: { apiName: 'askUserQuestion', toolCallId } },
+          ],
+        ),
+      );
+      expect(agy.requests.filter((r) => r.method === 'session/prompt')[1]?.params).toMatchObject({
+        prompt: [{ text: expect.stringContaining('ask_question'), type: 'text' }],
+        sessionId: SESSION_ID,
+      });
+      bridge.resolve(toolCallId, { result: { 'Region?': ' 2' } });
+      await run;
+      expect(agy.requests).toContainEqual(
+        expect.objectContaining({
+          id: 'form',
+          result: { action: 'accept', content: { q1: '2' } },
+        }),
+      );
+      expect(attempts).toBe(2);
+      expect(events.filter((e) => e.type === 'agent_runtime_end')).toHaveLength(1);
+    } finally {
+      bridge.cancelAll();
+      session.close();
+      await run.catch(() => {});
+    }
+  });
+
+  it('stops after one correction and reports a missing form without fabricating choices', async () => {
+    const agy = createAgy({
+      onPrompt: (prompt, { finish, update }) => {
+        update(textChunk(missingCardReplies[1]));
+        finish(prompt.id, { stopReason: 'end_turn', usage: { inputTokens: 10 } });
+      },
+    });
+    const bridge = createBridge();
+    const { events, session } = createSession(agy, {
+      askUserBridge: bridge,
+      systemPrompt: webRole,
+    });
+    const run = session.run();
+    const recovery = await waitForRecovery(events);
+    bridge.resolve(recovery.toolCallId, { result: { [recovery.question]: ' clarify' } });
+    await run;
+    expect(methods(agy.requests).filter((method) => method === 'session/prompt')).toHaveLength(2);
+    expect(events.filter((e) => e.type === 'agent_intervention_request')).toHaveLength(1);
+    expect(
+      events.find((e) => e.type === 'step_complete' && e.data.phase === 'turn_metadata')?.data
+        .usage,
+    ).toMatchObject({ totalInputTokens: 20 });
+    expect(
+      events.some((e) => e.type === 'stream_chunk' && e.data.content?.includes('No choice card')),
+    ).toBe(true);
+  });
+
+  it.each([' stop', 'clarify', 'timeout', 'interrupt'])(
+    'does not continue on %s',
+    async (choice) => {
+      const bridge = createBridge();
+      const agy = createAgy({
+        onPrompt: (prompt, { finish, update }) => {
+          update(textChunk('Please choose from the choice card below.'));
+          finish(prompt.id, { stopReason: 'end_turn' });
+        },
+      });
+      const { events, session } = createSession(agy, {
+        askUserBridge: bridge,
+        systemPrompt: webRole,
+      });
+      const run = session.run();
+      const { question, toolCallId } = await waitForRecovery(events);
+      if (choice === 'interrupt') session.interrupt();
+      else if (choice === 'timeout') bridge.cancel(toolCallId, 'timeout');
+      else bridge.resolve(toolCallId, { result: { [question]: choice } });
+      await run;
+      expect(bridge.pendingCount).toBe(0);
+      expect(methods(agy.requests).filter((method) => method === 'session/prompt')).toHaveLength(1);
+    },
+  );
+
+  it('instructs web turns to ask before stalling on approval without persisting the surface', async () => {
+    const agy = createAgy({
+      agentCapabilitiesMeta: { antigravity: { systemPrompt: { append: true } } },
+      onPrompt: (prompt, { finish, update }) => {
+        update(
+          textChunk(
+            'I need your approval before editing files, pushing a branch, or rolling out live.',
+          ),
+        );
+        finish(prompt.id, { stopReason: 'end_turn' });
+      },
+    });
+    const { session } = createSession(agy, {
+      askUserBridge: createBridge(),
+      systemPrompt: webRole,
+    });
+    await session.run();
+    const init = agy.requests.find((r) => r.method === 'session/new');
+    expect(init?.params?._meta.antigravity.systemPrompt.append).toBe(
+      'Use ask_question on web, plain text on Discord.',
+    );
+    const prompts = agy.requests.filter((r) => r.method === 'session/prompt');
+    expect(prompts).toHaveLength(1);
+    expect(prompts[0].params?.prompt[0].text).toContain(
+      'decision or approval, call the native ask_question',
+    );
+  });
+
+  it.each([
+    ['code example', '```text\nPick an option on the card below.'],
+    ['ordinary approval', 'I need your approval before editing files.'],
+    ['ordinary question', 'Which one? Pick how to proceed.'],
+    ['documentation', 'The choice card is an example. Pick how to proceed.'],
+    ['quotation', '> Pick an option on the card below.'],
+    ['Discord', missingCardReplies[1]],
+    ['no bridge', missingCardReplies[1]],
+    ['cancelled', missingCardReplies[1]],
+    ['tool already called', missingCardReplies[1]],
+  ])('does not request a correction for %s', async (scenario, reply) => {
+    const agy = createAgy({
+      onPrompt: (prompt, { finish, update }) => {
+        if (scenario === 'tool already called') {
+          update({ name: 'ask_question', sessionUpdate: 'tool_call', toolCallId: 'native' });
+        }
+        update(textChunk(reply));
+        finish(prompt.id, { stopReason: scenario === 'cancelled' ? 'cancelled' : 'end_turn' });
+      },
+    });
+    const { session } = createSession(agy, {
+      askUserBridge: scenario === 'no bridge' ? undefined : createBridge(),
+      systemPrompt:
+        scenario === 'Discord' ? 'Use ask_question on web, plain text on Discord.' : webRole,
+    });
+    await session.run();
+    expect(methods(agy.requests).filter((method) => method === 'session/prompt')).toHaveLength(1);
+  });
+
   it('keeps the new model’s thinking level when the requested tier is unavailable', async () => {
     const agy = createAgy({
       onPrompt: (prompt, { finish }) => finish(prompt.id, { stopReason: 'end_turn' }),

@@ -2,6 +2,7 @@ import { stripGoalCommand, withConversationGoalPrompt } from '@lobechat/builtin-
 import { LOADING_FLAT } from '@lobechat/const';
 import { formatAgentSenderHeader } from '@lobechat/context-engine';
 import {
+  antigravityWebTurn,
   appendAttachedFilesToPrompt,
   buildHeterogeneousSystemPrompt,
   CLAUDE_CODE_ENTRYPOINT_ENV,
@@ -130,14 +131,14 @@ export const prepareHeteroRun = async (
   // agent supervises, and `vault:request` to ask for keys on a card; the server
   // still derives the agent and topic from this operation, never from the CLI.
   // A Task run also gets `acceptance:evidence` for its own verification round.
+  const agentSent = !!(
+    userMessageMetadata?.agentSender ||
+    userMessageMetadata?.agentDispatch ||
+    userMessageMetadata?.botSender ||
+    userMessageMetadata?.externalOrigin
+  );
   const capabilities = heteroOperationCapabilities(prompt, {
-    // Words another agent, a bot user or a provider event put in the owner's topic.
-    agentSent: !!(
-      userMessageMetadata?.agentSender ||
-      userMessageMetadata?.agentDispatch ||
-      userMessageMetadata?.botSender ||
-      userMessageMetadata?.externalOrigin
-    ),
+    agentSent,
     channel: isChannelOperation,
     channelsEnabled:
       isUserTurn &&
@@ -539,6 +540,16 @@ export const prepareHeteroRun = async (
     // The agent's core instruction reaches the CLI's system prompt, where
     // `systemContext` above opens the user's turn.
     systemPrompt: joinSystemContext(
+      heteroType === 'antigravity' &&
+        ctx.trigger === RequestTrigger.Chat &&
+        ctx.userMessageId &&
+        !agentSent &&
+        !operationTaskId &&
+        !shareGate &&
+        !bareRuntime &&
+        !(await target.runsInSandbox)
+        ? antigravityWebTurn
+        : undefined,
       bareRuntime
         ? appendsSystemPrompt
           ? (agentConfig.systemRole ?? undefined)
