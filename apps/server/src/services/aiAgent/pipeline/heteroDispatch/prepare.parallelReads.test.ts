@@ -183,6 +183,32 @@ beforeEach(() => {
 });
 
 describe('prepareHeteroRun — overlapping reads', () => {
+  it.each([
+    ['chat', undefined, true],
+    ['bot', { botSender: { platform: 'discord' } }, false],
+    ['chat', { botSender: { platform: 'discord' } }, false],
+    ['scheduled', undefined, false],
+  ] as const)(
+    'marks only direct Antigravity device chat for web cards (%s, %j)',
+    async (trigger, userMessageMetadata, expected) => {
+      const { deps, messageModel, topicModel } = createDeps();
+      topicModel.findById.mockResolvedValue({ metadata: {} });
+      mocks.getResumeSessionId.mockResolvedValue('session-1');
+      mocks.signHeteroOperationJWT.mockResolvedValue('jwt');
+      messageModel.query.mockResolvedValue([]);
+      const { heteroParams } = await prepareHeteroRun(
+        deps,
+        { ...ctx, trigger, userMessageMetadata },
+        { ...input, heteroType: 'antigravity' },
+        'op-1',
+        { runsInSandbox: Promise.resolve(false) },
+      );
+      expect(heteroParams.systemPrompt?.startsWith('<lobehub_turn surface="web" />\n\n')).toBe(
+        expected,
+      );
+    },
+  );
+
   it('starts the resume, JWT, topic, GitHub and history reads together', async () => {
     const { credsGet, deps } = createDeps();
 

@@ -2,8 +2,10 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
+import { buildHeteroExecStdinPayload } from '@lobechat/heterogeneous-agents/protocol';
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { dispatchedModeSpawnOptions } from './dispatchedModes';
 import { resolvePrompt } from './prompt';
 
 const dirs: string[] = [];
@@ -20,6 +22,21 @@ afterEach(async () => {
 });
 
 describe('resolvePrompt — dispatch envelope', () => {
+  it('preserves the Antigravity web marker outside user content on resume and fallback', async () => {
+    const systemPrompt = '<lobehub_turn surface="web" />\n\nUse ask_question.';
+    const payload = buildHeteroExecStdinPayload({
+      isNewSession: false,
+      prompt: 'hello',
+      resumeFallbackSystemContext: 'history',
+      systemPrompt,
+    });
+    const resolved = await resolvePrompt({ inputJson: await inputFile(JSON.parse(payload)) });
+    expect(dispatchedModeSpawnOptions('antigravity', resolved)).toEqual({ systemPrompt });
+    expect(JSON.stringify([resolved.prompt, resolved.resumeFallbackPrompt])).not.toContain(
+      'lobehub_turn',
+    );
+  });
+
   it('takes the permission mode the run was dispatched with', async () => {
     const resolved = await resolvePrompt({
       inputJson: await inputFile({

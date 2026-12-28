@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import { isRecord } from '@lobechat/utils/object';
 
 import type { AskUserBridge } from '../../askUser/AskUserBridge';
@@ -16,6 +18,14 @@ import type { AgentPromptInput } from '../../protocol';
 import type { BuildAgentInputOptions } from '../../spawn/input';
 import { buildAntigravityElicitationResponse, parseAntigravityQuestions } from './elicitation';
 import { buildAntigravityAcpLaunch } from './launch';
+import {
+  antigravityWebTurn,
+  clarificationInstruction,
+  promisedQuestionCard,
+  questionCardInstruction,
+  recoveryArgs,
+  requestedClarification,
+} from './questionCards';
 
 const TRANSPORT = 'antigravity-acp' as const;
 
@@ -249,6 +259,10 @@ export class AntigravityAcpSession extends AcpAgentSession<
   /** Undefined once this prompt's text has diverged from the standalone notice. */
   private quotaCandidate: string | undefined = '';
   private writingAnswer = false;
+  private webCards = false;
+  private answerTail = '';
+  private askedQuestion = false;
+  private recoveryId?: string;
   /** Prompt responses handled so far, in stdout order. */
   private promptResponses = 0;
   /** Steered prompts written to agy, in order, that the run has not settled yet. */
@@ -318,6 +332,7 @@ export class AntigravityAcpSession extends AcpAgentSession<
 
   override interrupt(): void {
     this.steerable = false;
+    this.cancelRecovery();
     super.interrupt();
   }
 
@@ -371,8 +386,11 @@ export class AntigravityAcpSession extends AcpAgentSession<
   }
 
   protected buildPromptParams(sessionId: string): unknown {
-    const prompt = this.fallbackSystemPrompt
-      ? buildAntigravityFallbackPrompt(this.fallbackSystemPrompt, this.options.prompt)
+    const instructions = [this.fallbackSystemPrompt, this.webCards && questionCardInstruction]
+      .filter(Boolean)
+      .join('\n\n');
+    const prompt = instructions
+      ? buildAntigravityFallbackPrompt(instructions, this.options.prompt)
       : this.options.prompt;
     return { prompt, sessionId };
   }
@@ -390,6 +408,42 @@ export class AntigravityAcpSession extends AcpAgentSession<
       if (!next) break;
       last = await next;
       this.addUsage(last.usage);
+    }
+    if (
+      last.stopReason === 'end_turn' &&
+      this.steerable &&
+      this.webCards &&
+      !this.askedQuestion &&
+      promisedQuestionCard(this.answerTail)
+    ) {
+      const clarify = await this.offerClarification();
+      if (clarify && this.steerable) {
+        this.quotaCandidate = '';
+        last = await this.client.request<AntigravityAcpPromptResult>(
+          'session/prompt',
+          {
+            prompt: [
+              {
+                text: formatAntigravitySystemPromptFallback(clarificationInstruction),
+                type: 'text',
+              },
+            ],
+            sessionId: this.acpSessionId,
+          },
+          false,
+        );
+        this.addUsage(last.usage);
+        await this.client.drain();
+        if (this.steerable && last.stopReason === 'end_turn' && !this.askedQuestion) {
+          await this.pushToPipeline({
+            content: {
+              text: '\n\nNo choice card was received. Please reply in chat.',
+              type: 'text',
+            },
+            sessionUpdate: 'agent_message_chunk',
+          });
+        }
+      }
     }
     this.steerable = false;
 
@@ -423,6 +477,7 @@ export class AntigravityAcpSession extends AcpAgentSession<
 
   protected onHostClose(): void {
     this.steerable = false;
+    this.cancelRecovery();
   }
 
   private async flushQuotaCandidate(promptCompleted = false): Promise<void> {
@@ -447,6 +502,8 @@ export class AntigravityAcpSession extends AcpAgentSession<
       const next = this.unconfirmedSteers[0];
       if (!message.error && next && next.index <= this.promptResponses) {
         this.unconfirmedSteers.shift();
+        this.answerTail = '';
+        this.askedQuestion = false;
         this.quotaCandidate = '';
         await this.pushToPipeline({ type: 'antigravity_user_message', uuid: next.uuid });
       }
@@ -466,6 +523,7 @@ export class AntigravityAcpSession extends AcpAgentSession<
       // The updates only identify the session. Leave the next prompt queued
       // while agy is writing an answer so its remaining text stays on this turn.
       if (text.trim()) this.writingAnswer = true;
+      if (this.webCards) this.answerTail = (this.answerTail + text).slice(-4096);
       if (this.quotaCandidate !== undefined) {
         const candidate = this.quotaCandidate + text;
         if (quotaNoticeState(candidate)) {
@@ -484,7 +542,15 @@ export class AntigravityAcpSession extends AcpAgentSession<
       ) {
         await this.flushQuotaCandidate();
       }
-      if (sessionUpdate === 'tool_call') this.writingAnswer = false;
+      if (sessionUpdate === 'tool_call') {
+        this.writingAnswer = false;
+        this.answerTail = '';
+      }
+      if (
+        name === 'ask_question' &&
+        (sessionUpdate === 'tool_call' || sessionUpdate === 'tool_call_update')
+      )
+        this.askedQuestion = true;
     }
     if (
       this.options.askUserBridge &&
@@ -524,15 +590,45 @@ export class AntigravityAcpSession extends AcpAgentSession<
     const questions = parseAntigravityQuestions(params.requestedSchema);
     if (typeof toolCallId !== 'string' || !toolCallId || !questions) return { action: 'decline' };
 
+    this.askedQuestion = true;
     const args = { questions: questions.map(({ question }) => question) };
+    const answer = await this.ask(bridge, toolCallId, args);
+    return buildAntigravityElicitationResponse(questions, answer);
+  }
+
+  private cancelRecovery(): void {
+    if (this.recoveryId) this.options.askUserBridge?.cancel(this.recoveryId, 'session_ended');
+  }
+
+  private async offerClarification(): Promise<boolean> {
+    const bridge = this.options.askUserBridge;
+    if (!bridge) return false;
+    const toolCallId = randomUUID();
+    this.recoveryId = toolCallId;
+    try {
+      const answer = await this.ask(bridge, toolCallId, recoveryArgs);
+      const clarify = requestedClarification(answer);
+      await this.pushToPipeline({
+        rawOutput: clarify ? 'Clarification requested' : 'Stopped',
+        sessionUpdate: 'tool_call_update',
+        status: 'completed',
+        toolCallId,
+      });
+      return clarify;
+    } finally {
+      this.recoveryId = undefined;
+    }
+  }
+
+  private async ask(bridge: AskUserBridge, toolCallId: string, args: { questions: unknown[] }) {
     await this.pushToPipeline({
       name: 'askUserQuestion',
       rawInput: args,
       sessionUpdate: 'tool_call',
       toolCallId,
     });
-    if (!this.steerable) return { action: 'cancel' };
-    const answer = await bridge.pending(
+    if (!this.steerable) return { cancelled: true };
+    return bridge.pending(
       { arguments: args, toolCallId },
       {
         // Queue the request and ACK alongside the tool events. An independent
@@ -542,7 +638,6 @@ export class AntigravityAcpSession extends AcpAgentSession<
         },
       },
     );
-    return buildAntigravityElicitationResponse(questions, answer);
   }
 
   /**
@@ -556,9 +651,13 @@ export class AntigravityAcpSession extends AcpAgentSession<
       cwd: this.options.cwd,
       mcpServers: this.options.mcpServers ?? [],
     };
-    const systemPrompt = this.launch.hasExplicitAgent
+    let systemPrompt = this.launch.hasExplicitAgent
       ? undefined
       : this.options.systemPrompt?.trim() || undefined;
+    if (systemPrompt?.startsWith(antigravityWebTurn + '\n\n')) {
+      this.webCards = !!this.options.askUserBridge;
+      systemPrompt = systemPrompt.slice(antigravityWebTurn.length).trim();
+    }
     const resumeSessionId = this.options.resumeSessionId;
     if (!resumeSessionId) {
       if (systemPrompt && supportsAntigravitySystemPromptAppend(initialized)) {

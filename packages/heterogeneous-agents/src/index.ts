@@ -7,6 +7,7 @@ export {
   GrokBuildAdapter,
   QoderAdapter,
 } from './adapters';
+export { antigravityWebTurn } from './adapters/antigravity/questionCards';
 export {
   CLAUDE_CODE_ENTRYPOINT,
   CLAUDE_CODE_ENTRYPOINT_ENV,
