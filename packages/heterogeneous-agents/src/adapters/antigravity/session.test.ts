@@ -553,8 +553,8 @@ describe('AntigravityAcpSession', () => {
 
   it.each([
     {
-      answer: { result: { 'Channels?': [' 1', '2'], 'Region?': '2' } },
-      result: { action: 'accept', content: { q1_other: '2', q2: ['1'], q2_other: '2' } },
+      answer: { result: { 'Channels?': [' 1', '2'], 'Region?': ' 5' } },
+      result: { action: 'accept', content: { q1: '5', q2: ['1'], q2_other: '2' } },
     },
     {
       answer: { cancelled: true, cancelReason: 'user_cancelled' as const },
@@ -562,6 +562,7 @@ describe('AntigravityAcpSession', () => {
     },
   ])('answers an agy form with the same tool id: $result.action', async ({ answer, result }) => {
     const toolCallId = 'call-ask-1';
+    const regions = ['EU', 'US', 'APAC', 'LATAM', 'Other region'];
     const askUserBridge = new AskUserBridge('op-1', {
       identifier: 'antigravity',
       provider: 'antigravity',
@@ -599,10 +600,7 @@ describe('AntigravityAcpSession', () => {
             requestedSchema: {
               properties: {
                 q1: {
-                  oneOf: [
-                    { const: '1', title: 'EU' },
-                    { const: '2', title: 'US' },
-                  ],
+                  oneOf: regions.map((title, index) => ({ const: String(index + 1), title })),
                   title: 'Region?',
                   type: 'string',
                 },
@@ -656,10 +654,7 @@ describe('AntigravityAcpSession', () => {
       expect(JSON.parse(request.data.arguments).questions).toMatchObject([
         {
           multiSelect: false,
-          options: [
-            { id: ' 1', label: 'EU' },
-            { id: ' 2', label: 'US' },
-          ],
+          options: regions.map((label, index) => ({ id: ` ${index + 1}`, label })),
           question: 'Region?',
         },
         { multiSelect: true, question: 'Channels?' },

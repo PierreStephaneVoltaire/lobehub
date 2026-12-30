@@ -50,6 +50,15 @@ vi.mock('@lobechat/builtin-tools', () => ({
       title: 'Knowledge Base',
     },
     {
+      identifier: 'lobe-a2ui',
+      manifest: {
+        api: [{ description: 'Render a card', name: 'renderUI', parameters: {} }],
+        identifier: 'lobe-a2ui',
+        meta: { title: 'A2UI' },
+      },
+      title: 'A2UI',
+    },
+    {
       identifier: 'lobe-local-system',
       manifest: {
         api: [
@@ -174,6 +183,46 @@ describe('HeteroToolBridge', () => {
       uninstalledBuiltinIds: [],
     });
     mocks.queryByConnector.mockResolvedValue([]);
+  });
+
+  it('rejects ChoicePicker cards before external execution but preserves static cards', async () => {
+    const operations = [
+      {
+        updateComponents: {
+          components: [{ component: 'ChoicePicker', id: 'choice', options: ['A', 'B'] }],
+          surfaceId: 'question',
+        },
+        version: '1.0',
+      },
+    ];
+
+    await expect(
+      bridge().exec({
+        api: 'renderUI',
+        arguments: { operations },
+        identifier: 'lobe-a2ui',
+      }),
+    ).resolves.toMatchObject({ success: false, error: { type: 'ActionableQuestionUnavailable' } });
+    expect(mocks.executeTool).not.toHaveBeenCalled();
+
+    await expect(
+      bridge().exec({
+        api: 'renderUI',
+        arguments: {
+          operations: [
+            {
+              updateComponents: {
+                components: [{ component: 'Text', id: 'summary', text: 'A static summary' }],
+                surfaceId: 'summary',
+              },
+              version: '1.0',
+            },
+          ],
+        },
+        identifier: 'lobe-a2ui',
+      }),
+    ).resolves.toMatchObject({ content: 'done', success: true });
+    expect(mocks.executeTool).toHaveBeenCalledTimes(1);
   });
 
   it('keeps a Composio or LobeHub Skill tool the user set to need approval out of reach', async () => {

@@ -67,6 +67,7 @@ type AsyncQuestion = NonNullable<ReturnType<typeof readCodexAsyncQuestion>>;
 interface ActiveTurn {
   adapter: CodexAppServerAdapter;
   askUserBridge?: AskUserBridge;
+  asyncQuestionItems: Set<string>;
   asyncQuestions: Map<string, { answer: Promise<InterventionAnswer>; request: AsyncQuestion }>;
   completion: Promise<void>;
   deferredCompletion?: TurnCompletedNotification;
@@ -251,6 +252,7 @@ export class CodexThreadSession {
       adapter,
       askUserBridge: options.askUserBridge,
       asyncQuestions: new Map(),
+      asyncQuestionItems: new Set(),
       completion,
       interruptRequested: this.interruptRequested,
       notificationQueue: Promise.resolve(),
@@ -694,6 +696,12 @@ export class CodexThreadSession {
         params as ThreadSettingsUpdatedNotification,
       );
     }
+    if (method === 'item/started') {
+      const question = readCodexAsyncQuestion(params);
+      if (question && activeTurn.askUserBridge?.operationId === activeTurn.operationId) {
+        activeTurn.asyncQuestionItems.add(question.itemId);
+      }
+    }
     if (method === 'turn/completed') {
       const notification = params as TurnCompletedNotification;
       if (notification.turn.status !== 'inProgress') {
@@ -707,8 +715,18 @@ export class CodexThreadSession {
     activeTurn.notificationQueue = activeTurn.notificationQueue
       .then(async () => {
         if (activeTurn.notificationError) return;
-        if (method === 'item/completed' && (await this.startAsyncQuestion(activeTurn, params)))
+        if (
+          method === 'item/agentMessage/delta' &&
+          isRecord(params) &&
+          typeof params.itemId === 'string' &&
+          activeTurn.asyncQuestionItems.has(params.itemId)
+        )
           return;
+        if (method === 'item/completed' && (await this.startAsyncQuestion(activeTurn, params))) {
+          const question = readCodexAsyncQuestion(params);
+          if (question) activeTurn.asyncQuestionItems.delete(question.itemId);
+          return;
+        }
         if (method === 'turn/completed') {
           const notification = params as TurnCompletedNotification;
           if (
@@ -747,14 +765,30 @@ export class CodexThreadSession {
 
     const { itemId } = request;
     const args = codexUserInputArguments(request);
-    await this.emitEvents(activeTurn.adapter.startUserInput(itemId, args), activeTurn.operationId);
-    if (activeTurn.interruptRequested || activeTurn.transportInterrupted) return true;
-
     const answer = bridge.pending({ arguments: args, toolCallId: itemId }).catch((error) => {
       this.recordNotificationError(activeTurn, error);
       return { cancelled: true };
     });
     activeTurn.asyncQuestions.set(itemId, { answer, request });
+    try {
+      await this.emitEvents(
+        activeTurn.adapter.startUserInput(itemId, args),
+        activeTurn.operationId,
+      );
+    } catch (error) {
+      bridge.cancel(itemId, 'session_ended');
+      activeTurn.asyncQuestions.delete(itemId);
+      throw error;
+    }
+    if (activeTurn.interruptRequested || activeTurn.transportInterrupted) {
+      bridge.cancel(itemId, 'session_ended');
+      const cancelledAnswer = await answer;
+      activeTurn.asyncQuestions.delete(itemId);
+      await this.emitEvents(
+        activeTurn.adapter.completeUserInput(itemId, cancelledAnswer),
+        activeTurn.operationId,
+      );
+    }
     return true;
   }
 

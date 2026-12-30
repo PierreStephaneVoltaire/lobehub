@@ -19,7 +19,7 @@ export const UserInteractionManifest: BuiltinToolManifest = {
                 multiSelect: { type: 'boolean' },
                 options: {
                   description:
-                    'Provide 2-4 mutually exclusive choices. To recommend one option, put it first and append the exact marker "(Recommended)" to its label — always in English regardless of the conversation language; the client strips the marker and renders a localized badge.',
+                    'Provide 2-16 mutually exclusive choices. To recommend one option, put it first and append the exact marker "(Recommended)" to its label — always in English regardless of the conversation language; the client strips the marker and renders a localized badge.',
                   items: {
                     properties: {
                       description: { type: 'string' },
@@ -28,7 +28,7 @@ export const UserInteractionManifest: BuiltinToolManifest = {
                     required: ['label', 'description'],
                     type: 'object',
                   },
-                  maxItems: 4,
+                  maxItems: 16,
                   minItems: 2,
                   type: 'array',
                 },

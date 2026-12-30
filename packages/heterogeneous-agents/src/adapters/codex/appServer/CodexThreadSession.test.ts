@@ -185,6 +185,123 @@ describe('CodexThreadSession', () => {
       );
     });
 
+    it('hides streamed bullet text for async questions and presents five clickable choices', async () => {
+      const ctx = await start();
+      const item = {
+        delivery: 'async',
+        id: 'async-five',
+        questions: [{ options: ['A', 'B', 'C', 'D', 'E'], title: 'Pick one?' }],
+        text: 'Pick one?\n- A\n- B\n- C\n- D\n- E',
+        type: 'agentMessage',
+      };
+      await ctx.harness.notify('item/started', {
+        item,
+        threadId: 'thread-1',
+        turnId: 'turn-1',
+      });
+      await ctx.harness.notify('item/agentMessage/delta', {
+        delta: item.text,
+        itemId: item.id,
+        threadId: 'thread-1',
+        turnId: 'turn-1',
+      });
+      await ctx.harness.notify('item/completed', {
+        item,
+        threadId: 'thread-1',
+        turnId: 'turn-1',
+      });
+
+      expect(ctx.events.some(({ data }) => data.content?.includes('- A'))).toBe(false);
+      expect((await ctx.bridge.events()[Symbol.asyncIterator]().next()).value).toMatchObject({
+        data: {
+          apiName: 'askUserQuestion',
+          arguments: expect.stringContaining('"label":"E"'),
+          toolCallId: 'async-five',
+        },
+        type: 'agent_intervention_request',
+      });
+      ctx.bridge.resolve('async-five', { result: { 'Pick one?': 'E' } });
+      await ctx.harness.notify('turn/completed', {
+        threadId: 'thread-1',
+        turn: turn('turn-1', 'completed'),
+      });
+      await vi.waitFor(() =>
+        expect(ctx.events.some(({ type }) => type === 'tool_result')).toBe(true),
+      );
+      const result = ctx.events.find(({ type }) => type === 'tool_result');
+      expect(result?.data).toMatchObject({
+        pluginState: { askUserAnswers: { 'Pick one?': 'E' } },
+      });
+      ctx.session.close();
+    });
+
+    it('keeps an async question as streamed text when no intervention bridge is available', async () => {
+      const harness = createClientHarness({ autoComplete: false });
+      const { events, session } = createSession(harness);
+      const running = session.run({
+        input: [{ text: 'Ask me', text_elements: [], type: 'text' }],
+        onRawMessage: vi.fn(),
+        operationId: 'op-question',
+      });
+      await vi.waitFor(() =>
+        expect(harness.requests.some((r) => r.method === 'turn/start')).toBe(true),
+      );
+      const item = {
+        delivery: 'async',
+        id: 'async-no-bridge',
+        questions: [{ options: ['A', 'B'], title: 'Pick one?' }],
+        text: 'Pick one?\n- A\n- B',
+        type: 'agentMessage',
+      };
+      await harness.notify('item/started', { item, threadId: 'thread-1', turnId: 'turn-1' });
+      await harness.notify('item/agentMessage/delta', {
+        delta: item.text,
+        itemId: item.id,
+        threadId: 'thread-1',
+        turnId: 'turn-1',
+      });
+      await harness.notify('item/completed', {
+        item: { ...item, text: '' },
+        threadId: 'thread-1',
+        turnId: 'turn-1',
+      });
+      await harness.notify('turn/completed', {
+        threadId: 'thread-1',
+        turn: turn('turn-1', 'completed'),
+      });
+      await running;
+
+      expect(events.some(({ data }) => data.content?.includes('- A'))).toBe(true);
+      expect(events.some(({ type }) => type === 'agent_intervention_request')).toBe(false);
+      session.close();
+    });
+
+    it('closes an async question that is interrupted during its partial start', async () => {
+      const ctx = await start();
+      const pending = ctx.bridge.pending.bind(ctx.bridge);
+      vi.spyOn(ctx.bridge, 'pending').mockImplementation((args, options) => {
+        const result = pending(args, options);
+        void ctx.session.interrupt();
+        return result;
+      });
+
+      await announceAsyncQuestion(ctx);
+      await ctx.running;
+
+      expect(ctx.bridge.pendingCount).toBe(0);
+      expect(ctx.events).toContainEqual(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            content: JSON.stringify({ cancelled: true }),
+            toolCallId: 'async-1',
+          }),
+          type: 'tool_result',
+        }),
+      );
+      expect(ctx.events.filter(({ type }) => type === 'tool_end')).toHaveLength(1);
+      ctx.session.close();
+    });
+
     it('stops waiting on an async question without starting another native turn when skipped', async () => {
       const ctx = await start();
       await announceAsyncQuestion(ctx);

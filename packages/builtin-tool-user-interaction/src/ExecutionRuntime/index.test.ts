@@ -26,6 +26,17 @@ describe('UserInteractionExecutionRuntime', () => {
     expect(result.state.question).toEqual(sampleArgs);
   });
 
+  it('accepts five choices and preserves them in the pending request', async () => {
+    const runtime = new UserInteractionExecutionRuntime();
+    const options = ['A', 'B', 'C', 'D', 'E'].map((label) => ({ description: label, label }));
+    const result = await runtime.askUserQuestion({
+      questions: [{ header: 'Choice', options, question: 'Which one?' }],
+    });
+
+    expect(result.success).toBe(true);
+    expect(result.state.question.questions[0].options).toEqual(options);
+  });
+
   it('rejects invalid args (fewer than 2 options)', async () => {
     const runtime = new UserInteractionExecutionRuntime();
     const result = await runtime.askUserQuestion({

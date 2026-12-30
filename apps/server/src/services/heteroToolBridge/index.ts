@@ -156,6 +156,26 @@ const MAX_CATEGORY_LISTING = 50;
  */
 const MAX_RUN_TREE_DEPTH = 32;
 
+const hasAnswerableChoicePicker = (args: Record<string, unknown>): boolean => {
+  const operations = args.operations;
+  if (!Array.isArray(operations)) return false;
+  return operations.some((operation) => {
+    if (!operation || typeof operation !== 'object') return false;
+    const update = (operation as Record<string, unknown>).updateComponents;
+    if (!update || typeof update !== 'object') return false;
+    const components = (update as Record<string, unknown>).components;
+    return (
+      Array.isArray(components) &&
+      components.some(
+        (component) =>
+          !!component &&
+          typeof component === 'object' &&
+          (component as Record<string, unknown>).component === 'ChoicePicker',
+      )
+    );
+  });
+};
+
 /** The conversation a bridged call acts in; always read from the server, never the client. */
 export interface HeteroToolRun {
   agentId: string;
@@ -503,6 +523,20 @@ export class HeteroToolBridge {
     args: Record<string, unknown>,
     source: Exclude<CatalogExecution, 'mcp'>,
   ): Promise<HeteroToolExecResult> => {
+    if (
+      manifest.identifier === 'lobe-a2ui' &&
+      apiName === 'renderUI' &&
+      hasAnswerableChoicePicker(args)
+    ) {
+      const message =
+        'Static A2UI cards cannot collect a choice. Use an available question tool, or ask the user in plain text and wait for their response.';
+      return {
+        content: message,
+        error: { message, type: 'ActionableQuestionUnavailable' },
+        success: false,
+      };
+    }
+
     const service = new ToolExecutionService({
       builtinToolsExecutor: new BuiltinToolsExecutor(this.db, this.run.userId),
       mcpService,

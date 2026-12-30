@@ -20,7 +20,7 @@ import { type CallerToolBridge, formatCallerToolResult } from './CallerToolBridg
 /**
  * Mirrors CC's built-in `AskUserQuestion` schema. CC's schema:
  *   - 1-4 questions
- *   - each: header (≤12 chars), question, options (2-4), multiSelect?
+ *   - each: header (≤12 chars), question, options (2-16), multiSelect?
  *   - each option: label, description
  * We replicate it so the model can call our tool with the exact shape CC
  * trained on.
@@ -33,7 +33,7 @@ const askUserOptionShape = z.object({
 const askUserQuestionShape = z.object({
   header: z.string(),
   multiSelect: z.boolean().optional(),
-  options: z.array(askUserOptionShape).min(2).max(4),
+  options: z.array(askUserOptionShape).min(2).max(16),
   question: z.string(),
 });
 

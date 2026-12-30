@@ -6,4 +6,4 @@ import { A2UI_SYSTEM_PROMPT } from '@lobehub/a2ui/systemPrompt';
  * shipped pre-generated so the tool manifest doesn't bundle the schemas and validator, and a
  * dependency bump carries every change. Where a card goes in a Channel is lobe-channel's to say.
  */
-export const systemPrompt = A2UI_SYSTEM_PROMPT;
+export const systemPrompt = `${A2UI_SYSTEM_PROMPT}\n\nFor questions that need a user's choice or approval, use the available question or approval mechanism. If the host provides none, ask in plain text and wait for the user's response. A static A2UI card cannot collect an answer; never claim a choice or approval was requested or received through one.`;

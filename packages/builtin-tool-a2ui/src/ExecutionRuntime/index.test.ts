@@ -1,10 +1,24 @@
 import { describe, expect, it } from 'vitest';
 
+import { A2uiManifest } from '../manifest';
+import { systemPrompt } from '../systemRole';
 import { A2uiExecutionRuntime } from './index';
 
 const runtime = new A2uiExecutionRuntime();
 
 describe('A2uiExecutionRuntime.renderUI', () => {
+  it('directs answerable questions to a mechanism the host actually provides', () => {
+    expect(systemPrompt).toContain('A static A2UI card cannot collect an answer');
+    expect(systemPrompt).toContain('available question or approval mechanism');
+    expect(systemPrompt).toContain('ask in plain text and wait');
+    expect(systemPrompt).toContain('never claim a choice or approval was requested or received');
+    expect(A2uiManifest.api[0].description).toContain('ask in plain text and wait');
+    expect(A2uiManifest.api[0].description).toContain(
+      'Never claim a choice or approval was requested or received',
+    );
+    expect(A2uiManifest.api[0].description).not.toContain('askUserQuestion');
+  });
+
   it('stores a valid card in state and tells the model what it drew', async () => {
     const result = await runtime.renderUI({
       operations: [
