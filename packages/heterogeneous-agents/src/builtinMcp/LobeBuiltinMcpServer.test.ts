@@ -224,7 +224,7 @@ describe('LobeBuiltinMcpServer', () => {
   });
 
   describe('end-to-end tool call', () => {
-    it('routes a tools/call to the right per-op bridge and returns the user answer', async () => {
+    it('routes five choices through the per-op bridge and returns the selected answer', async () => {
       server = new LobeBuiltinMcpServer({ pendingTimeoutMs: 30_000, progressIntervalMs: 5 });
       await server.start();
       const bridge = server.registerOperation('op-A');
@@ -238,7 +238,7 @@ describe('LobeBuiltinMcpServer', () => {
             interventionRequestSeen = e;
             await new Promise((resolve) => setTimeout(resolve, 30));
             bridge.resolve(e.data.toolCallId, {
-              result: { 'What color do you want?': 'Red' },
+              result: { 'What color do you want?': 'E' },
             });
             break;
           }
@@ -259,10 +259,10 @@ describe('LobeBuiltinMcpServer', () => {
               questions: [
                 {
                   header: 'Color',
-                  options: [
-                    { description: 'Red color', label: 'Red' },
-                    { description: 'Blue color', label: 'Blue' },
-                  ],
+                  options: ['A', 'B', 'C', 'D', 'E'].map((label) => ({
+                    description: `${label} choice`,
+                    label,
+                  })),
                   question: 'What color do you want?',
                 },
               ],
@@ -275,7 +275,7 @@ describe('LobeBuiltinMcpServer', () => {
         expect.soft(onprogress).toHaveBeenCalled();
         expect(callResult.isError).toBeFalsy();
         expect(callResult.content[0].text).toContain('User answers');
-        expect(callResult.content[0].text).toContain('What color do you want?: Red');
+        expect(callResult.content[0].text).toContain('What color do you want?: E');
       } finally {
         await client.close();
       }
@@ -286,6 +286,9 @@ describe('LobeBuiltinMcpServer', () => {
       expect(interventionRequestSeen.data.identifier).toBe('claude-code');
       expect(interventionRequestSeen.data.apiName).toBe('askUserQuestion');
       expect(interventionRequestSeen.data.toolCallId).toBe('tu_1');
+      expect(JSON.parse(interventionRequestSeen.data.arguments).questions[0].options).toHaveLength(
+        5,
+      );
     });
 
     it('returns an isError tool result when the user cancels', async () => {

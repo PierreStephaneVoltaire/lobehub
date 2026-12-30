@@ -553,8 +553,8 @@ describe('AntigravityAcpSession', () => {
 
   it.each([
     {
-      answer: { result: { 'Channels?': [' 1', '2'], 'Region?': '2' } },
-      result: { action: 'accept', content: { q1_other: '2', q2: ['1'], q2_other: '2' } },
+      answer: { result: { 'Channels?': [' 1', '2'], 'Region?': ' 5' } },
+      result: { action: 'accept', content: { q1: '5', q2: ['1'], q2_other: '2' } },
     },
     {
       answer: { cancelled: true, cancelReason: 'user_cancelled' as const },
@@ -602,6 +602,9 @@ describe('AntigravityAcpSession', () => {
                   oneOf: [
                     { const: '1', title: 'EU' },
                     { const: '2', title: 'US' },
+                    { const: '3', title: 'APAC' },
+                    { const: '4', title: 'LATAM' },
+                    { const: '5', title: 'Other region' },
                   ],
                   title: 'Region?',
                   type: 'string',
@@ -659,6 +662,9 @@ describe('AntigravityAcpSession', () => {
           options: [
             { id: ' 1', label: 'EU' },
             { id: ' 2', label: 'US' },
+            { id: ' 3', label: 'APAC' },
+            { id: ' 4', label: 'LATAM' },
+            { id: ' 5', label: 'Other region' },
           ],
           question: 'Region?',
         },

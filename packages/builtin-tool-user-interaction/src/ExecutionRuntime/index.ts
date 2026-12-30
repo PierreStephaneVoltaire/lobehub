@@ -17,7 +17,7 @@ const optionSchema = z.object({
 const questionSchema = z.object({
   header: z.string(),
   multiSelect: z.boolean().optional(),
-  options: z.array(optionSchema).min(2).max(4),
+  options: z.array(optionSchema).min(2).max(16),
   question: z.string(),
 });
 

@@ -54,7 +54,7 @@ const SANDBOX_SCHEMA = {
 export const A2uiManifest: BuiltinToolManifest = {
   api: [
     {
-      description: A2UI_TOOL_DESCRIPTION,
+      description: `${A2UI_TOOL_DESCRIPTION} This renders a static card and cannot collect a user's choice or approval; use askUserQuestion for actionable questions.`,
       name: A2uiApiName.renderUI,
       parameters: A2UI_TOOL_PARAMETERS,
     },
@@ -77,7 +77,8 @@ export const A2uiManifest: BuiltinToolManifest = {
             type: 'array',
           },
           outputSchema: {
-            description: 'Immutable JSON Schema describing the top-level JSON object written to data.json.',
+            description:
+              'Immutable JSON Schema describing the top-level JSON object written to data.json.',
             type: 'object',
           },
           presentation: {

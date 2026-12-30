@@ -1,10 +1,16 @@
 import { describe, expect, it } from 'vitest';
 
+import { systemPrompt } from '../systemRole';
 import { A2uiExecutionRuntime } from './index';
 
 const runtime = new A2uiExecutionRuntime();
 
 describe('A2uiExecutionRuntime.renderUI', () => {
+  it('directs answerable questions to the native interaction tool', () => {
+    expect(systemPrompt).toContain('A static A2UI card cannot collect an answer');
+    expect(systemPrompt).toContain('native askUserQuestion tool');
+  });
+
   it('stores a valid card in state and tells the model what it drew', async () => {
     const result = await runtime.renderUI({
       operations: [

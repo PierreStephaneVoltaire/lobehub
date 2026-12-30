@@ -6,7 +6,7 @@ Regular model usage:
 2. Provide 1-4 questions. Each question has:
    - "header": a short label for the question.
    - "question": the full question text.
-   - "options": 2-4 choices, each with a "label" and a "description".
+   - "options": 2-16 choices, each with a "label" and a "description".
    - "multiSelect" (optional): set true when the user may pick more than one option.
 3. Keep at most one unresolved askUserQuestion request at a time.
 4. After calling askUserQuestion, wait for the user's next action before asking again.

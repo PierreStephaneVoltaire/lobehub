@@ -185,6 +185,56 @@ describe('CodexThreadSession', () => {
       );
     });
 
+    it('hides streamed bullet text for async questions and presents five clickable choices', async () => {
+      const ctx = await start();
+      const item = {
+        delivery: 'async',
+        id: 'async-five',
+        questions: [{ options: ['A', 'B', 'C', 'D', 'E'], title: 'Pick one?' }],
+        text: 'Pick one?\n- A\n- B\n- C\n- D\n- E',
+        type: 'agentMessage',
+      };
+      await ctx.harness.notify('item/started', {
+        item,
+        threadId: 'thread-1',
+        turnId: 'turn-1',
+      });
+      await ctx.harness.notify('item/agentMessage/delta', {
+        delta: item.text,
+        itemId: item.id,
+        threadId: 'thread-1',
+        turnId: 'turn-1',
+      });
+      await ctx.harness.notify('item/completed', {
+        item,
+        threadId: 'thread-1',
+        turnId: 'turn-1',
+      });
+
+      expect(ctx.events.some(({ data }) => data.content?.includes('- A'))).toBe(false);
+      expect((await ctx.bridge.events()[Symbol.asyncIterator]().next()).value).toMatchObject({
+        data: {
+          apiName: 'askUserQuestion',
+          arguments: expect.stringContaining('"label":"E"'),
+          toolCallId: 'async-five',
+        },
+        type: 'agent_intervention_request',
+      });
+      ctx.bridge.resolve('async-five', { result: { 'Pick one?': 'E' } });
+      await ctx.harness.notify('turn/completed', {
+        threadId: 'thread-1',
+        turn: turn('turn-1', 'completed'),
+      });
+      await vi.waitFor(() =>
+        expect(ctx.events.some(({ type }) => type === 'tool_result')).toBe(true),
+      );
+      const result = ctx.events.find(({ type }) => type === 'tool_result');
+      expect(result?.data).toMatchObject({
+        pluginState: { askUserAnswers: { 'Pick one?': 'E' } },
+      });
+      ctx.session.close();
+    });
+
     it('stops waiting on an async question without starting another native turn when skipped', async () => {
       const ctx = await start();
       await announceAsyncQuestion(ctx);
