@@ -562,6 +562,7 @@ describe('AntigravityAcpSession', () => {
     },
   ])('answers an agy form with the same tool id: $result.action', async ({ answer, result }) => {
     const toolCallId = 'call-ask-1';
+    const regions = ['EU', 'US', 'APAC', 'LATAM', 'Other region'];
     const askUserBridge = new AskUserBridge('op-1', {
       identifier: 'antigravity',
       provider: 'antigravity',
@@ -599,13 +600,7 @@ describe('AntigravityAcpSession', () => {
             requestedSchema: {
               properties: {
                 q1: {
-                  oneOf: [
-                    { const: '1', title: 'EU' },
-                    { const: '2', title: 'US' },
-                    { const: '3', title: 'APAC' },
-                    { const: '4', title: 'LATAM' },
-                    { const: '5', title: 'Other region' },
-                  ],
+                  oneOf: regions.map((title, index) => ({ const: String(index + 1), title })),
                   title: 'Region?',
                   type: 'string',
                 },
@@ -659,13 +654,7 @@ describe('AntigravityAcpSession', () => {
       expect(JSON.parse(request.data.arguments).questions).toMatchObject([
         {
           multiSelect: false,
-          options: [
-            { id: ' 1', label: 'EU' },
-            { id: ' 2', label: 'US' },
-            { id: ' 3', label: 'APAC' },
-            { id: ' 4', label: 'LATAM' },
-            { id: ' 5', label: 'Other region' },
-          ],
+          options: regions.map((label, index) => ({ id: ` ${index + 1}`, label })),
           question: 'Region?',
         },
         { multiSelect: true, question: 'Channels?' },
